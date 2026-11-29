@@ -1,0 +1,13 @@
+[package]
+name = "lzfse-cli"
+version = "1.0.0"
+edition = "2021"
+description = "Rust rewrite of the lzfse command-line tool shipped with Ghidra (Ghidra/Features/FileFormats/os/win_x86_64/lzfse.exe)"
+license = "BSD-3-Clause"
+
+[[bin]]
+name = "lzfse"
+path = "src/main.rs"
+
+[dependencies]
+lzfse = { path = "../lzfse" }

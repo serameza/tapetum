@@ -1,0 +1,8 @@
+[package]
+name = "lzfse"
+version = "1.0.0"
+edition = "2021"
+description = "Pure-Rust rewrite of Apple's LZFSE/LZVN compression codec (BSD-3-Apple), as shipped in Ghidra's FileFormats native tool"
+license = "BSD-3-Clause"
+
+[dependencies]

@@ -1,0 +1,36 @@
+[package]
+name = "tapetum"
+version = "0.1.0"
+edition = "2021"
+description = "A pure-Rust reverse-engineering workbench: PE, ELF, Mach-O and DOS loaders, multi-architecture disassembly, function discovery, cross-references, an x86 decompiler, signature scanning, and an MCP server for agents"
+license = "Apache-2.0"
+repository = "https://github.com/serameza/tapetum"
+keywords = ["reverse-engineering", "disassembler", "decompiler", "binary-analysis", "mcp"]
+categories = ["command-line-utilities", "development-tools::debugging"]
+
+[[bin]]
+name = "tapetum"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+cpp_demangle = "0.5.1"
+fallible-iterator = "0.2"
+gimli = "0.34.0"
+goblin = "0.9"
+iced-x86 = { version = "1.21", features = ["decoder", "instr_info", "op_code_info", "fast_fmt"] }
+object = "0.40.0"
+pdb = "0.8.0"
+rhai = "1.27.0"
+rustc-demangle = "0.1.28"
+yaxpeax-arch = "0.3.3"
+yaxpeax-arm = "0.5.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Threading", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader"] }
+
+[dev-dependencies]
+# assembles the decompiler test fixtures
+iced-x86 = { version = "1.21", features = ["decoder", "instr_info", "op_code_info", "fast_fmt", "code_asm"] }

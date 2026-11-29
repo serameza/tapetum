@@ -1,0 +1,29 @@
+# Everything in the root is ignored unless it is listed below.
+# This working copy also holds private notes, measurement material and local
+# files: nothing that is not on this list can be committed by accident.
+/*
+!/.gitignore
+!/.gitattributes
+!/.github/
+!/Cargo.toml
+!/Cargo.lock
+!/LICENSE
+!/NOTICE
+!/README.md
+!/README.fr.md
+!/CONTRIBUTING.md
+!/SECURITY.md
+!/THIRD_PARTY_NOTICES.md
+!/tapetum/
+!/lzfse/
+!/lzfse-cli/
+!/sigs/
+!/scripts/
+
+# …and inside those directories, build output and local state stay out.
+target/
+*.rsym
+*.rstype
+.mimosa/
+# signature databases are built from the user's own libraries: never committed
+*.reasig

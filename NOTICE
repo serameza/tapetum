@@ -1,0 +1,10 @@
+tapetum
+Copyright 2026 serameza
+
+This product includes a Rust port of the LZFSE/LZVN codec and of the lzfse
+command-line tool written by Apple Inc. (Copyright (c) 2015-2016 Apple Inc.),
+as shipped with the Ghidra FileFormats module. The terms of that source are in
+lzfse/LICENSE and lzfse-cli/LICENSE.
+
+tapetum reads files that come from untrusted sources; a malformed file is
+expected to produce an error, never a crash or a hang.

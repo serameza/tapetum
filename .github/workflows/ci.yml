@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build everything (binary, tests, examples)
+        run: cargo build --release --locked --all-targets
+      - name: Test
+        run: cargo test --release --locked --no-fail-fast
+      - name: The fuzzer builds and replays an empty input
+        shell: bash
+        run: |
+          cargo build --profile fuzz --example fuzz --locked
+          printf 'MZ\x90\x00' > empty-seed.bin
+          cargo run --profile fuzz --example fuzz --locked -- 1 empty-seed.bin

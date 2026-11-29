@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["lzfse", "lzfse-cli", "tapetum"]
+
+[profile.release]
+debug = false
+
+# Release speed with overflow checks, so wrapping arithmetic panics under fuzzing.
+[profile.fuzz]
+inherits = "release"
+overflow-checks = true
+debug-assertions = true
