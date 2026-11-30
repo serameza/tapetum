@@ -1,0 +1,95 @@
+name: Release
+
+# Builds tapetum for five systems, starts each binary where it was built
+# (the command line and the MCP server), and, for a tag `v…`, attaches the
+# archives to a GitHub release. Started by hand, it builds and checks only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+  CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-musl-gcc
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest,    target: x86_64-pc-windows-msvc,   exe: tapetum.exe }
+          - { name: linux-x64,   os: ubuntu-latest,     target: x86_64-unknown-linux-musl, exe: tapetum }
+          - { name: linux-arm64, os: ubuntu-24.04-arm,  target: aarch64-unknown-linux-musl, exe: tapetum }
+          - { name: macos-x64,   os: macos-15-intel,    target: x86_64-apple-darwin,       exe: tapetum }
+          - { name: macos-arm64, os: macos-latest,      target: aarch64-apple-darwin,      exe: tapetum }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: The static linker (Linux: one binary for every distribution)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: The binary starts, analyses, and answers an agent
+        shell: bash
+        run: |
+          T=target/${{ matrix.target }}/release/${{ matrix.exe }}
+          "$T" --version
+          "$T" info README.md --arch=x64 --base=0x1000 | head -4
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}' | "$T" mcp | grep -q '"protocolVersion":"2025-03-26"'
+      - name: It is static (Linux)
+        if: runner.os == 'Linux'
+        run: file target/${{ matrix.target }}/release/${{ matrix.exe }} | grep -q statically
+      - name: Pack
+        shell: bash
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          # (started by hand: the version is the package's)
+          [ "$V" = "$GITHUB_REF_NAME" ] && V=$(grep -m1 '^version' tapetum/Cargo.toml | cut -d'"' -f2)
+          D=tapetum-$V-${{ matrix.name }}
+          mkdir -p "$D" dist
+          cp target/${{ matrix.target }}/release/${{ matrix.exe }} "$D/"
+          cp README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md "$D/"
+          echo "$D" > dist/name
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path (Get-Content dist/name) -DestinationPath ((Get-Content dist/name) + ".zip")
+      - name: Tar (the others)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: tar -czf "$(cat dist/name).tar.gz" "$(cat dist/name)"
+      - name: The archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            tapetum-*.zip
+            tapetum-*.tar.gz
+  release:
+    name: Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "*"
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt --title "tapetum ${GITHUB_REF_NAME#v}" --verify-tag --notes-file .github/release-notes.md

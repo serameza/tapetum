@@ -19,6 +19,15 @@
 !/lzfse-cli/
 !/sigs/
 !/scripts/
+# of docs/ and skills/, one file each: the rest of docs/ is private notes
+!/docs/
+/docs/*
+!/docs/REFERENCE.md
+!/skills/
+/skills/*
+!/skills/tapetum/
+/skills/tapetum/*
+!/skills/tapetum/SKILL.md
 
 # …and inside those directories, build output and local state stay out.
 target/

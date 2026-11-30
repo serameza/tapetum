@@ -5,53 +5,151 @@
 //! and the window use too), and none decides what a function is called or
 //! how it is found. `tapetum` alone, or `tapetum help`, lists the commands.
 
-const USAGE: &str = "\
-Usage: tapetum <command> <binary> [args...]
+/// A command of the line: how it is written, what it gives, its options, an example.
+struct Help {
+    command: &'static str,
+    line: &'static str,
+    what: &'static str,
+    options: &'static str,
+    example: &'static str,
+}
 
-Read a binary:
-  info <bin>                    format, sections and their rights, libraries, what was found
-  functions <bin> [--filter=t] [--offset=n --limit=n] [--json] [--no-flirt]
-                                functions: address, size, callers, name
-  xrefs <bin> <va|name> [--json]  references to an address: calls, jumps, data
-  calls <bin> [--filter=t]      who calls whom
-  disasm <bin> <va|name> [--count n] [--json]
-  strings <bin> [--utf16] [--filter=t] [--min-len n] [--json]
-  symbols <bin> [--kind=export|symbol|dwarf|pdb] [--filter=t]
-                                exports, the symbol table, DWARF names, PDB public symbols
-  search <bin> \"48 8B ?? 89\" [--max n]
-  switches <bin>                jump tables (x86, ARM64)
-  decompile <bin> <va|name|--all> [--il] [--listing] [--out file]   (x86, x86-64, x86-16)
-  verify <bin> <va|name|--all> [--runs n] [--steps n] [-v]          the machine code run against the C
-  emulate <bin> <va> [--steps n] [--trace] [--rcx=0x10 ...]        (x86-64)
-  analyze <bin> [--cache path.json] [--out path.json]
-  ir <bin> <va>                 structured x86/x64 IR and CFG as JSON
+/// Every command. The first screen, `help <command>`, `help all` and the
+/// command table of `docs/REFERENCE.md` (a test keeps them equal) come from it.
+const HELP: &[Help] = &[
+    Help { command: "info", line: "info <file>", what: "What the file is: its format, its sections, the libraries it needs, how many functions and strings were found.", options: "", example: "tapetum info program.exe" },
+    Help { command: "functions", line: "functions <file> [--filter=text] [--offset=n --limit=n] [--no-flirt]", what: "The functions: address, size, who calls them, name.", options: "--filter=text  only those whose address or name holds the text\n--offset=n --limit=n  one page of them\n--no-flirt  without the signature databases", example: "tapetum functions program.exe --filter strcmp" },
+    Help { command: "decompile", line: "decompile <file> <address|name|--all> [--out file] [--il] [--listing]", what: "A function as C (x86, x86-64, x86-16); an address inside a function gives the function.", options: "--all  every function\n--out file  all of it in one file\n--il  the IR as it was structured\n--listing  the first lift, an instruction at a time", example: "tapetum decompile program.exe 0x140001ef0" },
+    Help { command: "strings", line: "strings <file> [--filter=text] [--min-len n] [--utf16]", what: "The texts of the program, each with its address.", options: "--filter=text  only those holding the text\n--min-len n  the shortest length kept\n--utf16  the UTF-16 strings only", example: "tapetum strings program.exe --filter password" },
+    Help { command: "xrefs", line: "xrefs <file> <address|name>", what: "Who uses an address: the calls, the jumps, the data references.", options: "", example: "tapetum xrefs program.exe strcmp" },
+    Help { command: "calls", line: "calls <file> [--filter=text]", what: "Who calls whom: a line for each pair.", options: "--filter=text  only the pairs whose caller or callee holds the text", example: "tapetum calls program.exe --filter malloc" },
+    Help { command: "disasm", line: "disasm <file> <address|name> [--count n]", what: "The assembly from an address.", options: "--count n  how many instructions", example: "tapetum disasm program.exe 0x140001ef0 --count 12" },
+    Help { command: "symbols", line: "symbols <file> [--kind=export|symbol|dwarf|pdb] [--filter=text]", what: "The names the file gives: exports, the symbol table, DWARF, a PDB.", options: "--kind=…  one of them\n--filter=text  only the names holding the text", example: "tapetum symbols program.exe --kind=export" },
+    Help { command: "search", line: "search <file> \"48 8B ?? 89\" [--max n]", what: "A byte pattern; ?? stands for any byte.", options: "--max n  how many addresses", example: "tapetum search program.exe \"48 8B ?? 89\"" },
+    Help { command: "switches", line: "switches <file>", what: "The switch statements and their cases (x86, ARM64).", options: "", example: "tapetum switches program.exe" },
+    Help { command: "verify", line: "verify <file> <address|name|--all> [--runs n] [--steps n] [-v]", what: "A function's machine code and its decompiled C run on the same inputs, and whether they agree; an address inside a function gives the function.", options: "--all  every function\n--runs n  how many sets of inputs (8)\n--steps n  how far each run goes\n-v  the parts left out", example: "tapetum verify program.exe --all" },
+    Help { command: "diff", line: "diff <fileA> <fileB>", what: "Two programs compared: what they share, what differs.", options: "", example: "tapetum diff program-v1.exe program-v2.exe" },
+    Help { command: "similar", line: "similar <fileA> <fileB> [--top n]", what: "The functions of A that have a look-alike in B, the closest first.", options: "--top n  how many", example: "tapetum similar program-v1.exe program-v2.exe --top 20" },
+    Help { command: "firmware", line: "firmware <file>", what: "The containers found in a firmware image: ELF, PE, DEX, uImage, SquashFS, gzip, zip…", options: "", example: "tapetum firmware update.bin" },
+    Help { command: "dex-refs", line: "dex-refs <app.dex> <text> [--body]", what: "Android: the methods that load a string, or call what the text names.", options: "--body  with the lines of the methods' code that match", example: "tapetum dex-refs classes.dex \"android.intent.action.VIEW\"" },
+    Help { command: "dex-reach", line: "dex-reach <a.dex,b.dex,...> <from> <sink[,sink...]> [--depth n] [--strings]", what: "Android: whether a method can reach a dangerous one, across several DEX files.", options: "--depth n  how far to follow the calls (12)\n--strings  the strings met on the way", example: "tapetum dex-reach classes.dex Lcom/app/Main; sendSms" },
+    Help { command: "rename", line: "rename <file> <address|name> <name>", what: "Name a function or an address. Kept beside the file, in <file>.rsym.", options: "", example: "tapetum rename program.exe 0x140001ef0 usage" },
+    Help { command: "comment", line: "comment <file> <address> <text...>", what: "Comment an address (kept in <file>.rsym).", options: "", example: "tapetum comment program.exe 0x140001ef0 prints the usage" },
+    Help { command: "bookmark", line: "bookmark <file> <address> [name]", what: "Mark an address, to find it again (kept in <file>.rsym).", options: "", example: "tapetum bookmark program.exe 0x140001ef0 usage" },
+    Help { command: "types", line: "types <file> [<name> <struct|enum|typedef> <field:type,...>]", what: "The types of the file, or define a structure, an enum or a typedef (kept in <file>.rstype).", options: "", example: "tapetum types program.exe RECORD struct len:uint32,data:ptr" },
+    Help { command: "type-fn", line: "type-fn <file> <address> <return type> <name> [arg:type ...]", what: "Give a function its prototype (kept in <file>.rstype).", options: "", example: "tapetum type-fn program.exe 0x140001ef0 int usage argc:int64_t argv:char**" },
+    Help { command: "analyze", line: "analyze <file> [--out file.json] [--cache file.json]", what: "All the analysis as one JSON document: the functions, their references, the strings.", options: "--out file.json  write it there\n--cache file.json  reuse the document when the file did not change", example: "tapetum analyze program.exe --out program.json" },
+    Help { command: "ir", line: "ir <file> <address>", what: "A function's IR and control-flow graph as JSON (x86).", options: "", example: "tapetum ir program.exe 0x140001ef0" },
+    Help { command: "emulate", line: "emulate <file> <address> [--steps n] [--trace] [--rcx=0x10 ...]", what: "A function run on registers you choose, and what it leaves (x86-64).", options: "--steps n  how far\n--trace  each step\n--rcx=0x10 …  a register's starting value", example: "tapetum emulate program.exe 0x140003210 --rcx=0x10" },
+    Help { command: "symbolic", line: "symbolic <file> <address> [--steps n]", what: "A function's result as an expression of its inputs, over a window of instructions.", options: "--steps n  how far", example: "tapetum symbolic program.exe 0x140003210" },
+    Help { command: "script", line: "script <file> <script.rhai>", what: "A Rhai script run over the binary. A script has its limits (operations, calls, memory) and cannot take the machine.", options: "", example: "tapetum script program.exe count.rhai" },
+    Help { command: "plugin", line: "plugin <file> <name|script.rhai>", what: "A plugin run over the binary: one of those `plugins` lists, or a script.", options: "", example: "tapetum plugin program.exe section-count" },
+    Help { command: "plugins", line: "plugins", what: "The plugins there are.", options: "", example: "tapetum plugins" },
+    Help { command: "flirt-build", line: "flirt-build <library> <module> <out.reasig>", what: "A signature database built from a program, to name its code inside another program.", options: "", example: "tapetum flirt-build msvcrt.dll msvcrt msvcrt.reasig" },
+    Help { command: "flirt-lib", line: "flirt-lib <out.reasig> <static.lib>...", what: "A signature database built from static libraries.", options: "", example: "tapetum flirt-lib static.reasig libcmt.lib" },
+    Help { command: "flirt-scan", line: "flirt-scan <file> <db.reasig> [--apply]", what: "The functions a signature database recognises.", options: "--apply  write their names beside the file", example: "tapetum flirt-scan program.exe msvcrt.reasig" },
+    Help { command: "mcp", line: "mcp", what: "The MCP server: an AI agent's way into tapetum (24 tools). `tapetum help mcp` says how to connect one.", options: "", example: "tapetum mcp" },
+    Help { command: "ui", line: "ui [file]", what: "A native window: the functions, the strings, the disassembly and the C (Windows only).", options: "", example: "tapetum ui program.exe" },
+    Help { command: "dbg", line: "dbg <file> --bp=0xVA[,...] [--args \"a b\"] [--remote host:port] [--key k] [--hold] [--pid N] [--hwbp=VA] [--mem=VA:len]", what: "A program run under the debugger, stopped where you say (Windows: x64, WOW64, 16-bit DOS).", options: "--bp=0xVA[,...]  breakpoints, by address\n--hwbp=VA  a hardware breakpoint\n--mem=VA:len  the memory shown at each stop\n--args \"…\"  the program's arguments\n--pid N  attach to a running process\n--remote host:port --key k  through a remote agent, dbg-serve\n--hold  leave the program running after the session", example: "tapetum dbg program.exe --bp=0x140001ef0" },
+    Help { command: "dbg-serve", line: "dbg-serve [--listen 127.0.0.1] [--port 47632] [--key k]", what: "The debugger's remote agent: a tapetum on another machine connects to it.", options: "", example: "tapetum dbg-serve --port 47632" },
+];
 
-Annotate (kept beside the file, as <name>.rsym and <name>.rstype):
-  rename <bin> <va|name> <name>
-  comment <bin> <va> <text...>
-  bookmark <bin> <va> [name]
-  types <bin> [<name> <struct|enum|typedef> <field:type,...>]
-  type-fn <bin> <va> <ret> <name> [arg:type ...]
+/// The first screen: five commands to start with, then where each goal leads.
+const WELCOME: &str = "tapetum — see inside a binary: its functions, its strings, and C for each one
 
-Other targets:
-  dex-refs <dex> <text> [--body]
-  dex-reach <a.dex,b.dex,...> <from> <sink[,sink...]> [--depth n] [--strings]
-  firmware <file>               the container headers in a firmware image
-  diff <binA> <binB>            similar <binA> <binB> [--top n]
+  tapetum info program                     what the file is, what it needs, what was found
+  tapetum decompile program <address>      a function as C
+  tapetum functions program --filter txt   the functions
+  tapetum strings program --filter txt     the texts
+  tapetum xrefs program <address>          who uses it
 
-Debug and automate:
-  dbg <bin> --bp=0xVA[,...] [--args \"a b\"] [--remote host:port] [--key k] [--hold] [--pid N] [--hwbp=VA] [--mem=VA:len]
-  dbg-serve [--listen 127.0.0.1] [--port 47632] [--key k]
-  mcp                           a Model Context Protocol server over stdio, for agents
-  ui [binary]                   native Win32 window
-  script <bin> <file.rhai>      plugin <bin> <file.rhai|builtin>     plugins
-  symbolic <bin> <va> [--steps n]
-  flirt-lib <out.reasig> <static.lib>...
-  flirt-build <bin> <module> <out.reasig>      flirt-scan <bin> <db.reasig> [--apply]
+I want to…                                       Command
+  know what a file is, and what it needs    →   info
+  see what a program does, as C             →   decompile          (all of it: --all --out program.c)
+  list its functions, find one by name      →   functions --filter
+  find a text, and where the code uses it   →   strings --filter    then    xrefs
+  see who calls whom                        →   calls    ·    xrefs
+  read the assembly                         →   disasm
+  search for bytes                          →   search \"48 8B ?? 89\"
+  see the switch statements                 →   switches
+  see the names the file gives              →   symbols
+  check that the decompiled C is right      →   verify
+  compare two versions of a program         →   diff    ·    similar
+  look inside a firmware image              →   firmware
+  Android: a .dex file                      →   dex-refs    ·    dex-reach
+  keep my names and notes beside the file   →   rename  ·  comment  ·  bookmark  ·  types  ·  type-fn
+  have everything as JSON                   →   analyze    ·    ir     (and --json on any listing)
+  run a function on registers I choose      →   emulate    ·    symbolic
+  script it                                 →   script    ·    plugin    ·    plugins
+  name library code by its bytes            →   flirt-build  ·  flirt-lib  ·  flirt-scan
+  let my AI agent use it                    →   mcp                  (tapetum help mcp)
+  debug a program, or open the window       →   dbg  ·  dbg-serve  ·  ui     (Windows)
 
-Any command over a file:
-  --arch=x86|x64|16|arm|arm64|thumb|mips|ppc|riscv64|m68k|v850|arc|6502|dos   decode as this ISA
-  --base 0xVA                   where a header-less blob is loaded";
+Any file: PE (Windows), ELF (Linux), Mach-O (macOS), a DOS program, or a raw
+blob (--arch=x64 --base=0x1000). Any address: 0x140001ef0, a decimal, or a
+name. Any listing: --json.
+
+More: tapetum help <command>  ·  tapetum help all  ·  tapetum help mcp";
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn overview() -> String {
+    format!("{WELCOME}\n\n{VERSION}  ·  https://github.com/serameza/tapetum  ·  Apache-2.0")
+}
+
+/// `help <command>`: how it is written, what it gives, its options, an example.
+fn command_help(h: &Help) -> String {
+    let mut out = format!("tapetum {}\n\n    {}\n", h.line, h.what);
+    if !h.options.is_empty() {
+        out.push_str("\n    Options:\n");
+        for option in h.options.split('\n') {
+            let (flag, what) = option.split_once("  ").unwrap_or((option, ""));
+            out.push_str(&format!("      {flag:<28} {what}\n"));
+        }
+    }
+    out.push_str(&format!("\n    Example:\n      {}\n", h.example));
+    out
+}
+
+/// `help all`: every command, its line and what it gives.
+fn all_help() -> String {
+    let mut out = format!("tapetum {} — every command\n\nAny file: PE (Windows), ELF (Linux), Mach-O (macOS), a DOS program, or a raw blob (--arch=x64 --base=0x1000).\nAny address: 0x140001ef0, a decimal, or a name. The listings answer in JSON with --json.\n\n", VERSION);
+    for h in HELP {
+        out.push_str(&format!("  {}\n      {}\n", h.line, h.what));
+        if !h.options.is_empty() {
+            for option in h.options.split('\n') {
+                out.push_str(&format!("      {option}\n"));
+            }
+        }
+    }
+    out.push_str("\nAn address is taken by a name too: one the file gives, a rename (`rename`), or sub_<address>.\n");
+    out
+}
+
+/// `help --json`: the commands as a program reads them.
+fn help_json() -> String {
+    let list: Vec<serde_json::Value> = HELP.iter()
+        .map(|h| serde_json::json!({ "command": h.command, "usage": h.line, "what": h.what, "options": h.options, "example": h.example }))
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({ "version": VERSION, "commands": list })).unwrap()
+}
+
+/// `help mcp`: how an AI agent gets in.
+const MCP_HELP: &str = "tapetum mcp — let an AI agent use tapetum
+
+The server speaks the Model Context Protocol on stdin and stdout: 24 tools
+(open a binary, its functions, who calls what, the strings, the decompiled C,
+a decompilation checked, renames and comments). It starts no program, and it
+marks everything read from a binary as untrusted.
+
+  Claude Code        claude mcp add tapetum -- tapetum mcp
+  Codex              codex mcp add tapetum -- tapetum mcp
+  Any other client, in its MCP configuration (the path of the executable when
+  it is not on the PATH):
+    { \"mcpServers\": { \"tapetum\": { \"command\": \"tapetum\", \"args\": [\"mcp\"] } } }
+
+Then give the agent the tapetum skill, which tells it which tool answers which question:
+  npx skills add serameza/tapetum";
 
 use tapetum::{debugger, decompile, dosdbg, diff, dotnet, dex, emulate, firmware, flirt, image, ir, jumptable, plugins, remote, report, script, symbolic, symbols, symbols_ext, types};
 use image::Image;
@@ -84,8 +182,25 @@ const SESSION_COMMANDS: &[&str] = &["info", "functions", "strings", "xrefs", "di
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() == 1 || args.len() >= 2 && args[1] == "help" {
-        println!("{USAGE}");
+    let word = args.get(1).map(String::as_str);
+    if matches!(word, None | Some("help") | Some("--help") | Some("-h")) {
+        match args.get(2).map(String::as_str) {
+            None => println!("{}", overview()),
+            Some("all") => print!("{}", all_help()),
+            Some("mcp") => println!("{MCP_HELP}"),
+            Some("--json") => println!("{}", help_json()),
+            Some(name) => match HELP.iter().find(|h| h.command == name) {
+                Some(h) => print!("{}", command_help(h)),
+                None => {
+                    eprintln!("no help for `{name}`: `tapetum help` lists the commands");
+                    exit(2);
+                }
+            },
+        }
+        return;
+    }
+    if matches!(word, Some("--version") | Some("-V")) {
+        println!("tapetum {VERSION}");
         return;
     }
     if args.len() >= 2 && args[1] == "mcp" {
@@ -114,7 +229,11 @@ fn main() {
         return;
     }
     if args.len() < 3 {
-        eprintln!("{USAGE}");
+        // (a command given without its file: say how it is written)
+        match HELP.iter().find(|h| h.command == args[1]) {
+            Some(h) => eprintln!("usage: tapetum {}\n  {}\n  `tapetum help {}` says more", h.line, h.what, h.command),
+            None => eprintln!("{}", overview()),
+        }
         exit(2);
     }
     let cmd = args[1].as_str();
@@ -574,9 +693,9 @@ fn cmd_symbolic(img: &Image, args: &[String]) {
     let syms: Vec<String> = args.iter().filter_map(|a| a.strip_prefix("--sym=").map(|s| s.to_string())).collect();
     let borrowed: Vec<&str> = syms.iter().map(|s| s.as_str()).collect();
     if !syms.is_empty() {
-        eprintln!("note: --sym n'a plus d'effet, tous les registres partent symboliques");
+        eprintln!("note: --sym has no effect any more: every register starts symbolic");
     }
-    println!("symbolic: solveur interne (pas Z3), {} octet(s) a {va:#x}", code.len());
+    println!("symbolic: own solver (no Z3), {} bytes at {va:#x}", code.len());
     for (i, path) in symbolic::explore(code, va, &borrowed).iter().enumerate() {
         println!("path {i}: {path}");
     }
@@ -732,6 +851,13 @@ fn print_json<T: serde::Serialize>(value: &T) {
 /// An address (`0x…`, bare hex, decimal), or the name of a function.
 fn address_or_name(s: &Session, arg: &str) -> u64 {
     s.resolve(arg).unwrap_or_else(|e| { eprintln!("error: {e}"); exit(2) })
+}
+
+/// That address as the start of its function: an address inside a function
+/// (the instruction `xrefs` points at, for instance) names the function.
+fn function_start(s: &Session, arg: &str) -> u64 {
+    let va = address_or_name(s, arg);
+    s.function_containing(va).map_or(va, |f| f.va)
 }
 
 fn print_ranges(img: &Image, sym: &symbols::Symbols, funcs: &[(u64, u64)], arch_label: &str) {
@@ -1007,7 +1133,7 @@ fn cmd_disasm(s: &Session, va: u64, count: usize, args: &[String]) {
 fn cmd_verify(s: &Session, args: &[String]) {
     use tapetum::dec::verify::{self, Verdict};
     let all = args.iter().any(|a| a == "--all");
-    let target = if all { 0 } else { address_or_name(s, &args[3]) };
+    let target = if all { 0 } else { function_start(s, &args[3]) };
     let mut opts = verify::Options::default();
     if let Some(n) = flag_value(args, "--runs").and_then(|v| v.parse().ok()) { opts.runs = n; }
     if let Some(n) = flag_value(args, "--steps").and_then(|v| v.parse().ok()) { opts.max_steps = n; }
@@ -1086,11 +1212,11 @@ fn cmd_verify(s: &Session, args: &[String]) {
 fn cmd_decompile(s: &Session, args: &[String]) {
     let all = args.iter().any(|a| a == "--all");
     if args.iter().any(|a| a == "--listing") && !all {
-        return cmd_decompile_listing(&s.img, &s.sym, &address_or_name(s, &args[3]));
+        return cmd_decompile_listing(&s.img, &s.sym, &function_start(s, &args[3]));
     }
     let il = args.iter().any(|a| a == "--il");
     let out = flag_value(args, "--out");
-    let target = if all { 0 } else { address_or_name(s, &args[3]) };
+    let target = if all { 0 } else { function_start(s, &args[3]) };
     // deep call chains recurse through prototype inference
     std::thread::scope(|scope| {
         std::thread::Builder::new().stack_size(512 << 20).spawn_scoped(scope, || {

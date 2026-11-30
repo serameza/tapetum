@@ -32,6 +32,58 @@ fn help_lists_every_command() {
     assert_eq!(ok(&[]), usage);
 }
 
+/// What `help --json` says, the only place a program can read the commands.
+fn help_json() -> Vec<Value> {
+    json_of(&ok(&["help", "--json"]))["commands"].as_array().unwrap().clone()
+}
+
+#[test]
+fn help_of_a_command_says_how_what_options_and_an_example() {
+    let all = ok(&["help", "all"]);
+    for h in help_json() {
+        let (command, line, example) = (h["command"].as_str().unwrap(), h["usage"].as_str().unwrap(), h["example"].as_str().unwrap());
+        let text = ok(&["help", command]);
+        if command == "mcp" {
+            // (a topic: how to connect an agent, said below)
+            assert!(text.starts_with("tapetum mcp"), "{text}");
+            continue;
+        }
+        assert!(text.starts_with(&format!("tapetum {line}\n\n    ")), "{command}: {text}");
+        assert!(text.contains(&format!("      {example}\n")), "{command}: {text}");
+        assert!(text.ends_with('\n') && !text.contains("[]\n"), "{command}: {text}");
+        assert!(all.contains(&format!("  {line}\n      {}\n", h["what"].as_str().unwrap())), "`help all` does not tell {command}");
+        assert!(line.starts_with(command), "{command}: {line}");
+    }
+    assert!(ok(&["help", "mcp"]).contains("claude mcp add tapetum -- tapetum mcp"));
+    assert!(ok(&["help", "mcp"]).contains("codex mcp add tapetum -- tapetum mcp"));
+}
+
+/// The command table of `docs/REFERENCE.md` is the program's: it cannot drift.
+#[test]
+fn the_reference_document_lists_the_commands_as_the_program_does() {
+    let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/REFERENCE.md")).unwrap();
+    // (a cell of the table: the pipes of a code span are escaped, the options are joined by <br>)
+    let unescape = |cell: &str| cell.trim().replace("\\|", "|").replace("<br>", "\n").to_string();
+    let mut rows = Vec::new();
+    for line in doc.lines().filter(|l| l.starts_with("| `") && l.ends_with(" |")) {
+        let cells: Vec<String> = line[2..line.len() - 2].split(" | ").map(unescape).collect();
+        if cells.len() == 5 {
+            rows.push(cells);
+        }
+    }
+    let commands = help_json();
+    assert_eq!(rows.len(), commands.len(), "the document has {} command rows, the program {}", rows.len(), commands.len());
+    for (cells, h) in rows.iter().zip(&commands) {
+        let said = |key: &str| h[key].as_str().unwrap().to_string();
+        let code = |c: &str| c.trim_matches('`').to_string();
+        assert_eq!(code(&cells[0]), said("command"), "{cells:?}");
+        assert_eq!(code(&cells[1]), said("usage"), "{cells:?}");
+        assert_eq!(cells[2], said("what"), "{cells:?}");
+        assert_eq!(cells[3].replace('`', ""), if said("options").is_empty() { "none".to_string() } else { said("options") }, "{cells:?}");
+        assert_eq!(code(&cells[4]), said("example"), "{cells:?}");
+    }
+}
+
 #[test]
 fn x86_commands_in_text_and_json() {
     let dir = Temp::new();
@@ -162,4 +214,16 @@ fn dex_commands() {
     assert!(text.contains("roots: 1") && text.contains("SINK LFoo;->foo") && text.contains("reached: 1 method(s) with code, 1 sink call(s)"), "{text}");
     assert!(ok(&["strings", &dex]).contains("foo"));
     assert!(!run(&["dex-reach", &dex, "foo"]).status.success());
+}
+
+/// An address inside a function — the instruction `xrefs` points at — names
+/// the function for `decompile` and `verify`.
+#[test]
+fn an_address_inside_a_function_names_the_function() {
+    let dir = Temp::new();
+    let bin = dir.file("two.exe", &pe(0x8664));
+    let whole = ok(&["decompile", &bin, "0x140001010"]);
+    assert!(whole.contains("// 0x140001010"), "{whole}");
+    assert_eq!(ok(&["decompile", &bin, "0x140001012"]), whole);
+    assert_eq!(ok(&["decompile", &bin, "0x140001015"]), whole);
 }

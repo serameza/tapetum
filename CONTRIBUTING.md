@@ -11,7 +11,8 @@ cargo run --profile fuzz --example fuzz -- 200 <a few binaries you may mutate>
 CI runs the build and the tests on the three systems for every push and pull
 request. `--no-fail-fast` matters: without it cargo stops at the first test
 binary that fails. The ten tests that compare the emulator with the real
-processor, and `verify`, need Windows x86-64; the other 252 run everywhere.
+processor need Windows x86-64; the other 255 run everywhere (`verify` itself,
+which uses that emulator, runs everywhere too).
 
 ## The rules of the project
 
