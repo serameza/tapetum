@@ -47,9 +47,10 @@ jobs:
           "$T" --version
           "$T" info README.md --arch=x64 --base=0x1000 | head -4
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}' | "$T" mcp | grep -q '"protocolVersion":"2025-03-26"'
+      # (x86-64 comes out as a static position-independent executable: "static-pie linked")
       - name: It is static (Linux)
         if: runner.os == 'Linux'
-        run: file target/${{ matrix.target }}/release/${{ matrix.exe }} | grep -q statically
+        run: file target/${{ matrix.target }}/release/${{ matrix.exe }} | tee /dev/stderr | grep -Eq 'statically linked|static-pie linked'
       - name: Pack
         shell: bash
         run: |
