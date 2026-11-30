@@ -10,32 +10,56 @@ lets nocturnal animals see in the dark.
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
 tapetum reads a binary the way it is: PE, ELF, Mach-O, a DOS program or a raw
-blob. It finds the functions, follows the code, names what the file and the
-symbols that come with it name, lists the strings the code actually reads, and
-on x86 it writes C back. It needs no other tool, no Java, no database: one
-executable, and everything it learns is printed or kept in small text files
-next to the binary.
+blob, whichever system it was built for. It finds the functions, follows the
+code, names what the file and the symbols that come with it name, lists the
+strings the code actually reads, and on x86 it writes C back. It needs no
+other tool, no Java, no database: one executable, and everything it learns is
+printed or kept in small text files next to the binary. It runs on Windows,
+Linux and macOS.
 
 Status: **0.1**. It works, it is tested, and both the output and the
 interfaces will still change.
 
 ## Quick start
 
+A stable Rust toolchain is the only requirement, on Windows, Linux or macOS.
+
 ```
 cargo build --release
-target/release/tapetum info program.exe
-target/release/tapetum functions program.exe
-target/release/tapetum decompile program.exe 0x1400017b0
-target/release/tapetum mcp          # an MCP server on stdin/stdout
+# the executable is target/release/tapetum (tapetum.exe on Windows);
+# `cargo install --path tapetum` puts it on the PATH
+tapetum info program                  # a binary of any supported system
+tapetum functions program
+tapetum decompile program <address>   # an address `functions` lists
+tapetum mcp                           # an MCP server on stdin/stdout
 ```
 
-A stable Rust toolchain is the only requirement. `tapetum` with no argument
-lists every command.
+`tapetum` with no argument lists every command.
+
+## Platforms
+
+The engine is the same on every system: `/usr/bin/ls` analysed on Windows
+gives the same 299 functions as on Linux, and a macOS binary gives the same
+44 on both. What changes is what the host can do itself.
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Command line, analysis, decompiler, MCP server, Rhai scripts | yes | yes | yes |
+| `cargo test --release` | 262 | 252 | 252 |
+| `verify`: the decompiled C run against the machine code | yes | no | no |
+| Native window (`ui`) | yes | no | no |
+| Local debugger (`dbg`): x64, WOW64, 16-bit DOS | yes | no | no |
+| Remote debug agent (`dbg-serve`) | yes | built, never run | built, never run |
+
+`verify` needs the real processor: it is tested on Windows x86-64, and the ten
+tests that compare the emulator with the processor are the difference between
+the counts. On macOS, tapetum is built and tested by continuous integration
+only: it has not been run by hand on a Mac.
 
 ## A session
 
 On `lzfse.exe`, the native tool shipped with Ghidra 12.1.4 (the example binary
-used throughout the tests):
+used throughout the tests), on Windows:
 
 ```
 $ tapetum info lzfse.exe
@@ -50,7 +74,7 @@ sections   :  (name, range, code, rights)
   ...
 imports    : 86 symbols, from 1 library
 exports    : 0
-functions  : 688 (5 named, 19 thunks, 547 recorded by the file, 34 incomplete, 5 never returning)
+functions  : 688 (5 named, 19 thunks, 547 recorded by the file, 2 incomplete, 5 never returning)
 strings    : 760
 analysis   : can: function graphs and references, decompile, verify_decompilation, list_switches, emulate
 
@@ -65,8 +89,109 @@ int sub_1400017b0(uint32_t a1, uint64_t *a2, int a3)
     ...
 ```
 
-688 functions in 135 ms on that file; `kernel32.dll` (2 651 functions) in
-227 ms; a Linux `bash` (2 350) in 400 ms, on the development machine.
+### On Linux
+
+The same commands, on the program the shell runs, natively on Linux:
+
+```
+$ tapetum info /usr/bin/ls
+file       : /usr/bin/ls
+format     : ELF (arch x64, 64-bit)
+image base : 0x0
+entry      : 0x6d30
+sections   :  (name, range, code, rights)
+  LOADX      0x0000000000004000-0x0000000000018f41 [X] exec
+  ...
+regions    :
+  .plt.sec                 0x00000000000046f0-0x0000000000004d70 r-x
+  .text                    0x0000000000004d70-0x0000000000018f32 r-x
+  ...
+imports    : 120 symbols, from 2 libraries
+             libselinux.so.1, libc.so.6
+exports    : 7
+functions  : 299 (115 named, 109 thunks, 186 recorded by the file, 2 incomplete, 16 never returning)
+strings    : 612
+analysis   : can: function graphs and references, decompile, verify_decompilation, list_switches, emulate
+
+$ tapetum functions /usr/bin/ls --filter plt --limit 4
+109    functions discovered
+VA                  SIZE      XREFS   NAME
+0x00000000000046b0        10      54  free@plt  ; thunk
+0x00000000000046c0        10       8  strcmp@plt  ; thunk
+0x00000000000046d0        10      29  malloc@plt  ; thunk
+0x00000000000046e0        10       1  __cxa_finalize@plt  ; thunk
+-- 4 shown of 109 (--offset, --limit)
+
+$ tapetum xrefs /usr/bin/ls strcmp@plt
+0x0000000000006358  call  from sub_4da0 (0x4da0)
+0x000000000000717b  jmp   from sub_7130 (0x7130)
+0x00000000000071d8  jmp   from sub_7190 (0x7190)
+...
+
+$ tapetum decompile /usr/bin/ls 0x9d10
+-- 41 instructions -> 15 lines, 0 goto, 0 __asm
+// 0x9d10
+int64_t sub_9d10(uint64_t *a1, uint64_t *a2, int64_t a3)
+{
+    char *s;
+    char *s2;
+    int64_t v1;
+    __m128 v2;
+    int64_t v3;
+
+    s = strrchr(*a1, '.');
+    s2 = strrchr(*a2, '.');
+    v1 = ((int64_t (*)())a3)(!s ? &g_1af54 : s, !s2 ? &g_1af54 : s2);
+    if ((uint32_t)v1) {
+        return v1;
+    }
+    return ((int64_t (*)())a3)(*a1, *a2);
+}
+
+$ tapetum switches /usr/bin/ls
+switch at 0x0000000000004f55  table 0x0000000000019194  277 cases  (bounded by cmp)
+    case   0: 0x0000000000005698
+    case   1: 0x000000000000690c
+    case   2: 0x0000000000006902
+    ...
+```
+
+Each stub of the PLT is a function of its own, named after the import it
+reaches. `strcmp` has 38 references in that program: 8 calls and 30 tail
+calls (`jmp`), and each is listed as what it is.
+
+### On a macOS binary
+
+A program or a library of any supported system is read on any host. A macOS
+ARM64 library (a Node add-on) on Linux:
+
+```
+$ tapetum info pty.node
+file       : pty.node
+format     : Mach-O (arch arm64, 64-bit)
+image base : 0x0
+...
+imports    : 102 symbols, from 3 libraries
+             self, /usr/lib/libc++.1.dylib, /usr/lib/libSystem.B.dylib
+exports    : 11
+functions  : 44 (44 named, 4 thunks, 43 recorded by the file, 3 incomplete, 2 never returning)
+strings    : 383
+analysis   : can: function graphs and references, list_switches
+cannot (arm64): decompile, verify_decompilation, emulate
+
+$ tapetum functions pty.node --filter Error --limit 3
+8      functions discovered
+VA                  SIZE      XREFS   NAME
+0x0000000000000870       364     109  __ZN4Napi5Error3NewEP10napi_env__  ; Napi::Error::New(napi_env__*)  ; incomplete
+0x00000000000009dc       100       0  __ZN4Napi5ErrorD1Ev  ; Napi::Error::~Error()
+0x0000000000000f04        24      17  __ZN4Napi5Error5FatalEPKcS2_  ; Napi::Error::Fatal(char const*, char const*)  ; incomplete
+...
+```
+
+On one development machine (a Ryzen 9 9950X): under Linux, 299 functions in
+about 120 ms (`/usr/bin/ls`), 2 575 in 400 ms (`bash`), 3 850 in 730 ms
+(`libc.so.6`); under Windows, 688 in 100 ms (`lzfse.exe`) and 2 651 in
+180 ms (`kernel32.dll`).
 
 An address is written `0x1400017b0`, as bare hex, as a decimal, or by a name:
 one the file gives, a rename, or `sub_<address>` as `functions` lists an
@@ -81,7 +206,7 @@ unnamed function. Every command that lists accepts `--filter`, `--offset`,
 | **Disassembly** | x86, x86-64 (iced-x86, NASM syntax), ARM64, ARM32, Thumb, MIPS, PowerPC, RISC-V, 6502, 68000, V850, ARC |
 | **Analysis** | Function boundaries and control-flow graphs, cross-references (code and data), call graph, strings filtered by what the code reads, thunks, functions that never return, jump tables, pointers into code |
 | **Decompiler** | x86-64 (Win64 and System V), x86-32, x86-16 to C: SSA, typed variables and pointers, structures, classes by RTTI, loops, switches |
-| **Verification** | `verify` runs a function's machine code and its decompiled C side by side and says whether they agree |
+| **Verification** | `verify` runs a function's machine code and its decompiled C side by side and says whether they agree (Windows) |
 | **Symbols** | Exports, symbol tables, PDB public symbols, DWARF; demangles C++ (GNU, and the common MSVC forms), Rust, and part of Swift |
 | **Library names** | Function signatures in the FLIRT tradition, built from your own libraries |
 | **Annotations** | Renames, comments and bookmarks in `<binary>.rsym`; structures, enums, typedefs and prototypes in `<binary>.rstype` |
@@ -101,13 +226,16 @@ unnamed function. Every command that lists accepts `--filter`, `--offset`,
 | Decompiler and `verify` | yes | yes | yes | no | no |
 | Emulation | yes | no | no | no | no |
 
-On ARM64 the functions come from the file's own records (`.pdata`, the FDEs of
-`.eh_frame`, `LC_FUNCTION_STARTS`), from call targets and from stored
-pointers; registers are followed to resolve `adrp` + `add` and GOT slots; the
-pieces of a function that MSVC or clang-cl records in several unwind entries
-are joined back.
-The ARM64 decoder is checked instruction by instruction against `yaxpeax-arm`
-by a test.
+On x86, the functions come from what the file records (`.pdata`, the symbol
+table, the FDEs of `.eh_frame`), from call targets and from stored pointers.
+An indirect jump that goes through a function pointer (an import or GOT slot,
+a vtable, a callback) is a tail call; one that reads a switch table is followed
+to its cases. On ARM64 the functions come from the file's own records
+(`.pdata`, the FDEs of `.eh_frame`, `LC_FUNCTION_STARTS`), from call targets
+and from stored pointers; registers are followed to resolve `adrp` + `add`
+and GOT slots; the pieces of a function that MSVC or clang-cl records in
+several unwind entries are joined back. The ARM64 decoder is checked
+instruction by instruction against `yaxpeax-arm` by a test.
 
 ## One engine, three front-ends
 
@@ -159,18 +287,20 @@ output of the open binary, for any architecture tapetum loads.
 ## Decompile, then check
 
 A decompiler is only as good as what can be proved of it. `tapetum verify
-<binary> <function|--all>` interprets the function's machine code and the C
-that was decompiled from it on the same inputs (eight sets of registers and
-memory by default) and compares their results and effects (returned values,
-memory written, calls made): *concordant*, *wrong*, *undefined* (the code reads
-a value that was never set), or *inconclusive* (a loop that did not end, an
-instruction the machine does not model). On `lzfse.exe`:
+<binary> <function|--all>` (Windows) interprets the function's machine code
+and the C that was decompiled from it on the same inputs (eight sets of
+registers and memory by default) and compares their results and effects
+(returned values, memory written, calls made): *agree*, *wrong*, *undefined*
+(the code reads a value that was never set), or *inconclusive* (a loop that
+did not end, an instruction the machine does not model). On `lzfse.exe`:
 
 ```
 $ tapetum verify lzfse.exe --all
-functions      : 669 (thunks and 0 exception cleanup parts or interrupt handlers excluded), 8 runs each
+functions      : 668 (thunks and 0 exception cleanup parts or interrupt handlers excluded), 8 runs each
+agree          : 647 (96.9 %), 62.6 % of their instructions executed
+wrong          : 0 (0.0 %)
 undefined      : 8 (1.2 %)
-inconclusive   : 12 (1.8 %)
+inconclusive   : 13 (1.9 %)
 errors/panics  : 0
 ```
 
@@ -193,10 +323,10 @@ cargo run --profile fuzz --example fuzz -- 500 seed1.exe seed2.so
 cargo run --profile fuzz --example fuzz -- 0 fuzz-out/<a saved input>   # replay
 ```
 
-It found, and led to fixing, seven real defects during development, including
+It found, and led to fixing, nine real defects during development, including
 three in a dependency's Mach-O parsers. Each one has a regression test.
-`cargo test --release` runs 258 tests on Windows and 248 on Linux: the ten that
-compare the emulator with the real processor need Windows x86-64.
+`cargo test --release` runs 262 tests on Windows and 252 on Linux and macOS:
+the ten that compare the emulator with the real processor need Windows x86-64.
 
 ## Signature databases
 
@@ -211,8 +341,15 @@ you are entitled to use: `scripts/build-sigs.ps1` (Windows DLLs),
 
 - No ARM64 decompiler: `decompile` says so instead of guessing.
 - ARM32, Thumb, MIPS, PowerPC and RISC-V get function boundaries, not graphs.
-- An ARM64 `br` whose register is not read from a bounded table is left
-  unresolved (that is what *incomplete* means in `info`).
+- A function marked *incomplete* in `info` has a path the analysis could not
+  follow: a switch whose table it could not read, or code a jump reaches
+  outside what the file records. On ARM64, a `br` whose register is not read
+  from a bounded table stays unresolved. A tail call through a function
+  pointer is not incomplete: it is printed as a call.
+- The scan of the bytes no function covers has a budget of two million
+  instructions. A file whose sections lie about their extent (data declared as
+  code) spends it: what is left is not looked at, and `info` says where.
+- `verify` runs on Windows only.
 - The MCP server is tested over a pipe and in-process, not yet with a real
   client.
 - The window and the local debugger are Windows-only. The remote agent has

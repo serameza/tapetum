@@ -162,8 +162,12 @@ fn computed_form<'a>(
     }
 }
 
-fn writes(i: &Instruction, reg: Register) -> bool {
+/// `i` defines the family of `reg` (`test rax, rax`, `cmp`, `nop rax` and
+/// `push` only read it).
+pub(crate) fn writes(i: &Instruction, reg: Register) -> bool {
     i.op_count() > 0 && i.op0_kind() == OpKind::Register && i.op0_register().full_register() == reg
+        && !matches!(i.mnemonic(), Mnemonic::Test | Mnemonic::Cmp | Mnemonic::Push | Mnemonic::Call | Mnemonic::Jmp | Mnemonic::Nop
+            | Mnemonic::Bt | Mnemonic::Bts | Mnemonic::Btr | Mnemonic::Btc)
 }
 
 /// Unsigned value interval of a register.

@@ -4,13 +4,14 @@
 
 ```
 cargo build --release                      # must finish without a warning
-cargo test --release --no-fail-fast        # all green, on Windows and on Linux
+cargo test --release --no-fail-fast        # all green, on Windows, Linux and macOS
 cargo run --profile fuzz --example fuzz -- 200 <a few binaries you may mutate>
 ```
 
-CI runs the build and the tests on both systems for every push and pull
+CI runs the build and the tests on the three systems for every push and pull
 request. `--no-fail-fast` matters: without it cargo stops at the first test
-binary that fails.
+binary that fails. The ten tests that compare the emulator with the real
+processor, and `verify`, need Windows x86-64; the other 252 run everywhere.
 
 ## The rules of the project
 

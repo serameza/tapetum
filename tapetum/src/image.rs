@@ -750,6 +750,15 @@ impl Image {
                         out.entry(start).or_insert(end);
                     }
                 }
+                // The linker gives a whole PLT table one FDE. Each stub in it is
+                // a function of its own (named `…@plt` by the loader): the FDE
+                // is not a function's range, and must not hide the stubs.
+                let stubs: std::collections::BTreeSet<u64> = self.symbols.iter()
+                    .filter(|(_, name)| name.ends_with("@plt")).map(|(va, _)| *va).collect();
+                if !stubs.is_empty() {
+                    // (a symbol of size 0 is an empty range: it covers no stub)
+                    out.retain(|&start, &mut end| end <= start || stubs.range(start.saturating_add(1)..end).next().is_none());
+                }
             }
             Ok(Object::Mach(goblin::mach::Mach::Binary(mo))) => {
                 let starts = function_starts(&mo, &self.data);

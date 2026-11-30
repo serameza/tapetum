@@ -707,6 +707,9 @@ pub struct BinaryInfo {
     pub flirt_matches: usize,
     /// A .NET image: its runtime and what its metadata holds.
     pub clr: Option<String>,
+    /// The scan of the uncovered bytes spent its budget: where it stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gaps_left: Option<String>,
     pub abilities: Abilities,
 }
 
@@ -737,6 +740,7 @@ impl Session {
             strings: self.strings().len(),
             flirt_matches: self.flirt_matches,
             clr: crate::dotnet::summary(&self.img.data),
+            gaps_left: self.an.as_ref().and_then(|a| a.gaps_left_note()),
             abilities: self.abilities,
         }
     }

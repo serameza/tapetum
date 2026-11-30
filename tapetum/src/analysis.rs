@@ -47,6 +47,11 @@ pub struct Analysis {
     /// Switches resolved while building function graphs.
     #[serde(default)]
     pub switches: Vec<crate::jumptable::JumpTable>,
+    /// Where the scan of the uncovered bytes stopped, its budget of
+    /// instructions (`MAX_GAP_INSTRUCTIONS`) spent: the bytes past it were
+    /// not looked at for functions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaps_left: Option<u64>,
     /// The blocks by start address — `(end, the function it is a block of)`,
     /// built at the first `function_containing`.
     #[serde(skip, default)]
@@ -56,13 +61,21 @@ pub struct Analysis {
 pub enum RefKind { Call, Jump }
 impl Analysis {
     pub fn new(functions: Vec<Func>, code_refs: BTreeMap<u64, Vec<(u64, RefKind)>>, data_refs: BTreeMap<u64, Vec<u64>>, strings: Vec<StrItem>, switches: Vec<crate::jumptable::JumpTable>) -> Self {
-        Self { functions, code_refs, data_refs, strings, switches, blocks: std::sync::OnceLock::new() }
+        Self { functions, code_refs, data_refs, strings, switches, gaps_left: None, blocks: std::sync::OnceLock::new() }
+    }
+    /// What `gaps_left` says, for a report.
+    pub fn gaps_left_note(&self) -> Option<String> {
+        self.gaps_left.map(|at| format!("the scan of the uncovered bytes stopped at {at:#x}, {MAX_GAP_INSTRUCTIONS} instructions decoded: code past it was not looked for"))
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StrItem { pub va: u64, pub len: usize, pub text: String, pub utf16: bool }
 const MIN_STR: usize = 4;
 pub const MAX_FUNCTION_INSTRUCTIONS: usize = 20_000;
+/// Instructions the scan of the uncovered bytes may decode in all (the
+/// largest legitimate file seen decodes 134 000 there: a DOS program, which
+/// has no metadata).
+pub const MAX_GAP_INSTRUCTIONS: usize = 2_000_000;
 
 impl Analysis {
     /// The analysis of an image for its own architecture: x86, x86-64 and
@@ -88,8 +101,10 @@ impl Analysis {
     }
 
     /// `run` with extra names for addresses (e.g. FLIRT matches), used to
-    /// recognise no-return library functions.
+    /// recognise no-return library functions. `REA_AN_TIMES=1` prints the
+    /// time of each phase and round.
     pub fn run_named(img: &Image, extra: &BTreeMap<u64, String>) -> Self {
+        let clock = std::time::Instant::now();
         let mut noret = NoReturn::from_names(img, extra);
         let metadata = img.function_ranges();
         let tails = img.function_tails();
@@ -138,6 +153,10 @@ impl Analysis {
             // Unwind/symbol ranges take precedence over speculative candidates.
             && (metadata.contains_key(s) || !metadata.range(..=*s).next_back().is_some_and(|(&a, &b)| a < *s && *s < b));
         seeds.retain(admissible);
+        // REA_AN_TIMES: the time of each phase (a slow image is located by them)
+        let times = std::env::var_os("REA_AN_TIMES").is_some();
+        let lap = |what: &str| { if times { eprintln!("analysis {what}: {} ms", clock.elapsed().as_millis()); } };
+        lap(&format!("seeds and references ({} seeds)", seeds.len()));
         // Rounds: a `lea reg,[rip+X]` to code inside a discovered function takes
         // the address of a function (callbacks, vtable-less leaf functions).
         // Targets that fall inside a known body are labels, not functions.
@@ -149,6 +168,7 @@ impl Analysis {
             functions = f;
             switches = s;
             round += 1;
+            lap(&format!("round {round}: {} functions, {} switches, {} addresses taken", functions.len(), switches.len(), taken.len()));
             let fresh: Vec<u64> = taken.into_iter()
                 .filter(|t| !seeds.contains(t) && admissible(t) && !functions.iter().any(|f: &Func| f.va != *t && f.contains(*t)))
                 .collect();
@@ -157,21 +177,27 @@ impl Analysis {
                 .filter(|f| !noret.targets.contains(&f.va) && !returns(img, f, &noret))
                 .map(|f| f.va)
                 .collect();
+            lap(&format!("round {round}: {} fresh seeds, {} no-return targets", fresh.len(), stops.len()));
             if (fresh.is_empty() && stops.is_empty()) || round == 6 { break; }
             seeds.extend(fresh);
             noret.targets.extend(stops);
         }
-        Self::fill_gaps(img, &mut seeds, &mut functions, &mut switches, &tails, &metadata, &noret);
+        let gaps_left = Self::fill_gaps(img, &mut seeds, &mut functions, &mut switches, &tails, &metadata, &noret);
+        lap(&format!("gaps: {} functions", functions.len()));
         for f in &mut functions {
             f.noreturn = noret.targets.contains(&f.va) || !returns(img, f, &noret);
             f.thunk = thunk_target(img, f);
         }
+        lap("no-return and thunks");
         // one jump can sit in several graphs: keep the bounded reading
         switches.sort_by_key(|s| (s.switch_va, !s.bounded));
         switches.dedup_by_key(|s| s.switch_va);
         crate::jumptable::trim_overlaps(&mut switches);
         let strings = refine_strings(img, scan_strings(img), &functions, &data_refs);
-        Self::new(functions, code_refs, data_refs, strings, switches)
+        lap("strings");
+        let mut an = Self::new(functions, code_refs, data_refs, strings, switches);
+        an.gaps_left = gaps_left;
+        an
     }
 
     /// Last pass over executable bytes no function or switch table covers:
@@ -180,36 +206,43 @@ impl Analysis {
     /// ends (no unresolved jump, no invalid instruction) and it overlaps
     /// nothing known. This recovers leaf functions reached only through
     /// tables the analysis cannot see (no `.pdata`, no call, no stored pointer).
+    /// Returns where its budget stopped the scan, if it did.
     fn fill_gaps(img: &Image, seeds: &mut BTreeSet<u64>, functions: &mut Vec<Func>,
         switches: &mut Vec<crate::jumptable::JumpTable>, tails: &BTreeMap<u64, Vec<(u64, u64)>>, metadata: &BTreeMap<u64, u64>,
-        noret: &NoReturn) {
-        let mut covered: Vec<(u64, u64)> = functions.iter().flat_map(|f| f.blocks.iter().map(|b| (b.start, b.end))).collect();
-        covered.extend(switches.iter().map(|s| (s.table_va, s.table_va + s.entries.len() as u64 * u64::from(s.entry_size.max(1)))));
-        covered.extend(switches.iter().filter_map(|s| s.index_table));
-        covered.extend(tails.values().flatten().copied());
+        noret: &NoReturn) -> Option<u64> {
+        // what the functions, the tables and the file's records cover, as
+        // disjoint ranges (overlapping or touching ones merged)
+        let mut covered: BTreeMap<u64, u64> = BTreeMap::new();
         // unwind ranges belong to their function even where the graph cannot
         // reach (exception landing pads): never a new function start
-        covered.extend(metadata.iter().map(|(&s, &e)| (s, e)));
-        covered.sort_unstable();
+        for (s, e) in functions.iter().flat_map(|f| f.blocks.iter().map(|b| (b.start, b.end)))
+            .chain(switches.iter().map(|s| (s.table_va, s.table_va + s.entries.len() as u64 * u64::from(s.entry_size.max(1)))))
+            .chain(switches.iter().filter_map(|s| s.index_table))
+            .chain(tails.values().flatten().copied())
+            .chain(metadata.iter().map(|(&s, &e)| (s, e)))
+        {
+            cover(&mut covered, s, e);
+        }
         // a target a known function branches to but does not contain is a cut
         // piece of that function (or a tail call to a seed): not a new start
         let branched: BTreeSet<u64> = functions.iter()
             .flat_map(|f| f.blocks.iter().flat_map(move |b| b.successors.iter().copied().filter(move |s| !f.contains(*s))))
             .collect();
-        let is_covered = |covered: &[(u64, u64)], va: u64| {
-            let i = covered.partition_point(|&(s, _)| s <= va);
-            covered[..i].iter().rev().take(64).any(|&(s, e)| s <= va && va < e)
-        };
-        for sec in img.exec_sections() {
+        let is_covered = |covered: &BTreeMap<u64, u64>, va: u64| covered.range(..=va).next_back().is_some_and(|(_, &e)| va < e);
+        // A section that lies about its extent turns data into code: every
+        // byte of it is tried as a start, and each try decodes a long run.
+        // Past the budget the gaps are left as they are.
+        let mut budget = MAX_GAP_INSTRUCTIONS;
+        let mut stopped = None;
+        'sections: for sec in img.exec_sections() {
             let Some(bytes) = img.rva_slice((sec.va_start - img.image_base) as usize, (sec.va_end - sec.va_start) as usize) else { continue };
             let mut va = sec.va_start;
             // the section may be longer than the bytes the file maps
             let sec_end = sec.va_end.min(sec.va_start + bytes.len() as u64);
             while va < sec_end {
-                if is_covered(&covered, va) {
+                if let Some(e) = covered.range(..=va).next_back().filter(|(_, &e)| va < e).map(|(_, &e)| e) {
                     // jump to the end of the covering range
-                    let i = covered.partition_point(|&(s, _)| s <= va);
-                    va = covered[..i].iter().rev().take(64).filter(|&&(s, e)| s <= va && va < e).map(|&(_, e)| e).max().unwrap_or(va + 1);
+                    va = e;
                     continue;
                 }
                 let off = (va - sec.va_start) as usize;
@@ -227,6 +260,14 @@ impl Analysis {
                     continue;
                 }
                 let graph = collect_function_with(img, va, seeds, None, &[], noret);
+                let Some(left) = budget.checked_sub(graph.instructions.len()) else {
+                    if std::env::var_os("REA_AN_TIMES").is_some() {
+                        eprintln!("analysis gaps: {MAX_GAP_INSTRUCTIONS} instructions decoded at {va:#x}, the rest of the gaps is left as it is");
+                    }
+                    stopped = Some(va);
+                    break 'sections;
+                };
+                budget = left;
                 // x86-16 (Watcom -ox): the function's own switch table sits
                 // just before it; a start decoded in the table is not the
                 // function's: resume after the table
@@ -241,7 +282,7 @@ impl Analysis {
                 // x86-16 (Watcom -ox): functions share their tails (`mov ax,
                 // -2; jmp epilogue` of the function before): the body lies in
                 // the gap, the code it jumps to is another function's
-                let gap_end = covered.iter().map(|&(s, _)| s).filter(|&s| s > va).min().unwrap_or(sec_end);
+                let gap_end = covered.range(va + 1..).next().map_or(sec_end, |(&s, _)| s);
                 // (a body of its own, not a dead branch an unoptimized build
                 // leaves, `jmp L` or `add [bp-4], 1; jmp L`; every other
                 // instruction is another function's, from its first byte)
@@ -264,8 +305,7 @@ impl Analysis {
                 // must not skip the gap's next functions (x64: leaf methods
                 // that only a vtable reaches)
                 let end = graph.instructions.values().filter(|i| outside(i)).map(|i| i.next_ip()).filter(|&e| e <= gap_end).max().unwrap_or(va);
-                covered.extend(graph.blocks.iter().map(|b| (b.start, b.end)));
-                covered.sort_unstable();
+                for b in &graph.blocks { cover(&mut covered, b.start, b.end); }
                 seeds.insert(va);
                 switches.extend(graph.switches);
                 functions.push(Func { va, end, from_entry: false, from_call: false, from_metadata: false,
@@ -274,6 +314,7 @@ impl Analysis {
             }
         }
         functions.sort_by_key(|f| f.va);
+        stopped
     }
 
     /// Function graphs for `seeds`, their switches, and the code addresses
@@ -331,13 +372,24 @@ impl Analysis {
     }
 }
 
+/// An instruction a stub may begin with and still be only a jump: `endbr64`,
+/// a multi-byte `nop`.
+fn is_padding(ins: &Instruction) -> bool {
+    matches!(ins.code(), Code::Endbr64 | Code::Endbr32 | Code::Nopd | Code::Nopw | Code::Nopq)
+}
+
 /// Target of a function made of a single `jmp` (direct, or through an
-/// import slot).
+/// import slot), which an `endbr64` or padding may precede.
 fn thunk_target(img: &Image, f: &Func) -> Option<u64> {
     let [b] = f.blocks.as_slice() else { return None };
-    let [ip] = b.instructions.as_slice() else { return None };
-    let bytes = img.va_bytes(*ip, (b.end - ip) as usize)?;
-    let ins = img.decode_x86(bytes, *ip);
+    // the last instruction is a jump: what comes before has to be padding
+    let (&jump, before) = b.instructions.split_last()?;
+    for &ip in before {
+        if !is_padding(&img.decode_x86(img.va_bytes(ip, 15)?, ip)) { return None; }
+    }
+    let bytes = img.va_bytes(jump, (b.end - jump) as usize)?;
+    let ins = img.decode_x86(bytes, jump);
+    if ins.flow_control() != FlowControl::UnconditionalBranch && ins.flow_control() != FlowControl::IndirectBranch { return None; }
     if let Some(t) = jump_target(&ins) {
         Some(t)
     } else if ins.flow_control() == FlowControl::IndirectBranch && ins.is_ip_rel_memory_operand() {
@@ -461,6 +513,70 @@ fn straight_line_before(instructions: &BTreeMap<u64, Instruction>, ip: u64, max:
     out
 }
 
+/// The register the nearest instruction before the jump wrote holds a function
+/// pointer, not a case target: the slice did not write it (a parameter, or a
+/// value of an earlier block), or wrote it with a copy, a `pop`, a constant,
+/// or a load from one address. A switch computes its target (an indexed
+/// load, an `lea`/`add` on a table, an index arithmetic).
+fn register_holds_pointer(reg: iced_x86::Register, prior: &[Instruction]) -> bool {
+    let reg = reg.full_register();
+    let Some(written) = prior.iter().rev().find(|i| crate::jumptable::writes(i, reg)) else { return true };
+    match written.mnemonic() {
+        iced_x86::Mnemonic::Pop => true,
+        iced_x86::Mnemonic::Lea => written.is_ip_rel_memory_operand(),
+        iced_x86::Mnemonic::Mov | iced_x86::Mnemonic::Movzx | iced_x86::Mnemonic::Movsx | iced_x86::Mnemonic::Movsxd => match written.op1_kind() {
+            iced_x86::OpKind::Register | iced_x86::OpKind::Immediate8 | iced_x86::OpKind::Immediate16
+            | iced_x86::OpKind::Immediate32 | iced_x86::OpKind::Immediate32to64 | iced_x86::OpKind::Immediate64 => true,
+            // (a table is read through an index)
+            iced_x86::OpKind::Memory => written.memory_index() == iced_x86::Register::None,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// An indirect jump no switch was found for goes through a function pointer:
+/// an import, GOT or vtable slot, a callback — not a table. A switch's memory
+/// operand is indexed, or its register was computed from a case index just
+/// before the jump.
+fn pointer_jump(ins: &Instruction, prior: &[Instruction]) -> bool {
+    if ins.op0_kind() != iced_x86::OpKind::Memory { return register_holds_pointer(ins.op0_register(), prior); }
+    // (no index: `jmp [tbl+i*4]` is a switch, `jmp [rip+X]` and `jmp [rax+18h]` are calls)
+    if ins.memory_index() != iced_x86::Register::None { return false; }
+    // `jmp [rax]` where rax was just computed from an index is a switch too
+    let base = ins.memory_base();
+    base == iced_x86::Register::None || matches!(base, iced_x86::Register::RIP | iced_x86::Register::EIP) || register_holds_pointer(base, prior)
+}
+
+/// Adds a range to disjoint ranges: those overlapping or touching it merge
+/// into one.
+fn cover(ranges: &mut BTreeMap<u64, u64>, start: u64, end: u64) {
+    if end <= start { return; }
+    let (mut lo, mut hi) = (start, end);
+    // the range before may reach this one
+    if let Some((&s, &e)) = ranges.range(..start).next_back().filter(|&(_, &e)| e >= start) {
+        lo = s;
+        hi = hi.max(e);
+        ranges.remove(&s);
+    }
+    // the ranges that start inside this one, or where it ends
+    while let Some((&s, &e)) = ranges.range(start..=hi).next() {
+        hi = hi.max(e);
+        ranges.remove(&s);
+    }
+    ranges.insert(lo, hi);
+}
+
+/// What lies at the recorded end of a function after a call: padding, or
+/// another function's first byte — never code the call could return to.
+fn returns_to_nothing(img: &Image, va: u64, external: bool) -> bool {
+    if external { return true; }
+    img.va_bytes(va, 15).is_none_or(|b| {
+        let ins = img.decode_x86(b, va);
+        b[0] == 0 || ins.code() == Code::INVALID || matches!(ins.mnemonic(), iced_x86::Mnemonic::Nop | iced_x86::Mnemonic::Int3)
+    })
+}
+
 /// Traverse all reachable blocks. A return ends its block, never the work queue.
 /// `tails` are extra ranges that belong to the function (chained `.pdata`).
 pub(crate) fn collect_function(img: &Image, entry: u64, boundaries: &BTreeSet<u64>, end: Option<u64>, tails: &[(u64, u64)]) -> FunctionGraph {
@@ -476,6 +592,9 @@ pub(crate) fn collect_function_with(img: &Image, entry: u64, boundaries: &BTreeS
     let mut switches: Vec<crate::jumptable::JumpTable> = Vec::new();
     // indirect jumps seen; resolved once the rest of the function is known
     let mut pending: BTreeSet<u64> = BTreeSet::new();
+    // the `hlt`, `ud2` and calls nothing comes back from: the function's
+    // recorded range ends right after them
+    let mut stops: BTreeSet<u64> = BTreeSet::new();
     let mut indirect_only = 0usize;
     let mut broken = false;
     let tail_of = |va: u64| tails.iter().find(|&&(s, e)| s <= va && va < e).copied();
@@ -516,6 +635,15 @@ pub(crate) fn collect_function_with(img: &Image, entry: u64, boundaries: &BTreeS
             if noret.ends(&ins) { break; }
             // (a DOS or BIOS call comes back)
             if crate::realmode::int_returns(&ins) { continue; }
+            // A `hlt` or `ud2` the recorded range ends at, and a call it ends
+            // right after: a compiler lets nothing a call returns to lie
+            // outside the function (padding or the next function's first byte).
+            if end.is_some_and(|e| ins.next_ip() == e) && tail_of(ins.next_ip()).is_none()
+                && (matches!(ins.code(), Code::Hlt | Code::Ud2)
+                    || matches!(ins.flow_control(), FlowControl::Call | FlowControl::IndirectCall) && returns_to_nothing(img, ins.next_ip(), external(ins.next_ip()))) {
+                stops.insert(ip);
+                break;
+            }
             match ins.flow_control() {
                 FlowControl::ConditionalBranch => {
                     for t in [ins.near_branch_target(), ins.next_ip()] { leaders.insert(t); queue.push(t); }
@@ -534,7 +662,7 @@ pub(crate) fn collect_function_with(img: &Image, entry: u64, boundaries: &BTreeS
         // The buffer ends at the range bound: code that runs on past it (into
         // a chained fragment, typically) continues through the queue.
         if let Some((_, last)) = instructions.range(start..stop).next_back() {
-            if last.next_ip() == stop && !noret.ends(last) && matches!(last.flow_control(), FlowControl::Next | FlowControl::Call | FlowControl::IndirectCall) {
+            if last.next_ip() == stop && !noret.ends(last) && !stops.contains(&last.ip()) && matches!(last.flow_control(), FlowControl::Next | FlowControl::Call | FlowControl::IndirectCall) {
                 queue.push(stop);
             }
         }
@@ -565,7 +693,12 @@ pub(crate) fn collect_function_with(img: &Image, entry: u64, boundaries: &BTreeS
                 switches.push(sw);
                 grew = true;
             }
-            None => { incomplete = true; indirect_only += 1; }
+            None => {
+                // Not a switch: a jump through a function pointer is a tail call
+                // out of the function, and leaves no path of it open.
+                if pointer_jump(&ins, &prior) { continue; }
+                incomplete = true; indirect_only += 1;
+            }
         }
     }
     if !grew { break; }
@@ -574,18 +707,18 @@ pub(crate) fn collect_function_with(img: &Image, entry: u64, boundaries: &BTreeS
     let mut current: Vec<u64> = Vec::new();
     for (&ip, ins) in &instructions {
         if !current.is_empty() && (leaders.contains(&ip) || instructions[ current.last().unwrap() ].next_ip() != ip) {
-            blocks.push(make_block(&current, &instructions, &switches, noret)); current.clear();
+            blocks.push(make_block(&current, &instructions, &switches, noret, &stops)); current.clear();
         }
         current.push(ip);
-        if noret.ends(ins) || matches!(ins.flow_control(), FlowControl::ConditionalBranch | FlowControl::UnconditionalBranch | FlowControl::IndirectBranch | FlowControl::Return | FlowControl::Interrupt | FlowControl::Exception) && !crate::realmode::int_returns(ins) {
-            blocks.push(make_block(&current, &instructions, &switches, noret)); current.clear();
+        if stops.contains(&ip) || noret.ends(ins) || matches!(ins.flow_control(), FlowControl::ConditionalBranch | FlowControl::UnconditionalBranch | FlowControl::IndirectBranch | FlowControl::Return | FlowControl::Interrupt | FlowControl::Exception) && !crate::realmode::int_returns(ins) {
+            blocks.push(make_block(&current, &instructions, &switches, noret, &stops)); current.clear();
         }
     }
-    if !current.is_empty() { blocks.push(make_block(&current, &instructions, &switches, noret)); }
+    if !current.is_empty() { blocks.push(make_block(&current, &instructions, &switches, noret, &stops)); }
     // The decoder buffer stops at the metadata bound, so a straight-line
     // fallthrough off the end never reaches the queue.
     if let Some(bound) = end {
-        if !external(bound) && tail_of(bound).is_none() && instructions.values().any(|ins| ins.next_ip() == bound && matches!(ins.flow_control(),
+        if !external(bound) && tail_of(bound).is_none() && instructions.values().any(|ins| ins.next_ip() == bound && !stops.contains(&ins.ip()) && matches!(ins.flow_control(),
             FlowControl::Next | FlowControl::Call | FlowControl::IndirectCall) && !noret.ends(ins)) {
             incomplete = true; broken = true;
         }
@@ -593,9 +726,9 @@ pub(crate) fn collect_function_with(img: &Image, entry: u64, boundaries: &BTreeS
     let _ = indirect_only;
     FunctionGraph { instructions, blocks, incomplete, broken, switches }
 }
-fn make_block(ips: &[u64], instructions: &BTreeMap<u64, Instruction>, switches: &[crate::jumptable::JumpTable], noret: &NoReturn) -> BasicBlock {
+fn make_block(ips: &[u64], instructions: &BTreeMap<u64, Instruction>, switches: &[crate::jumptable::JumpTable], noret: &NoReturn, stops: &BTreeSet<u64>) -> BasicBlock {
     let last = &instructions[ips.last().unwrap()];
-    if noret.ends(last) {
+    if noret.ends(last) || stops.contains(&last.ip()) {
         return BasicBlock { start: ips[0], end: last.next_ip(), instructions: ips.to_vec(), successors: vec![], indirect: false };
     }
     let switch = switches.iter().find(|s| s.switch_va == last.ip());

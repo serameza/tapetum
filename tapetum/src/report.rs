@@ -46,6 +46,9 @@ pub fn analyze(img: &Image) -> Result<Value, String> {
         "strings": an.strings.iter().map(|s| json!({"address": format!("{:#x}", s.va), "text": s.text, "utf16": s.utf16})).collect::<Vec<_>>(),
         "limitations": ["Direct x86/x64 analysis; speculative linear-sweep references can contain false positives.",
             "Indirect targets, SSA and inferred types are not implemented. Annotations remain in .rsym/.rstype."]});
+    if let Some(gaps) = an.gaps_left_note() {
+        if let Some(limitations) = report["limitations"].as_array_mut() { limitations.push(json!(gaps)); }
+    }
     report["analysis_sha256"] = json!(body_fingerprint(&report));
     Ok(report)
 }

@@ -174,9 +174,12 @@ fn call(name: &str, args: &Value, server: &mut Server) -> Result<Reply, String> 
             server.open(path, &opt)?;
             let s = server.session()?;
             let i = s.info();
-            let text = format!("opened {}\n{}  arch {} ({}-bit)  base {}  entry {}\n{} functions ({} named, {} the file records, {} library signatures), {} strings, {} imports, {} exports\n{}\n",
+            let mut text = format!("opened {}\n{}  arch {} ({}-bit)  base {}  entry {}\n{} functions ({} named, {} the file records, {} library signatures), {} strings, {} imports, {} exports\n{}\n",
                 i.path, i.format.name(), i.arch, i.bitness, hex(i.image_base), hex(i.entry), i.functions, i.named, i.recorded, s.flirt_matches,
                 i.strings, i.imports.len(), i.exports.len(), s.abilities.describe(&i.arch));
+            if let Some(gaps) = &i.gaps_left {
+                text.push_str(&format!("note: {gaps}\n"));
+            }
             Ok(Reply::lines(text, to_json(&i)))
         }
         "close_binary" => {
@@ -190,6 +193,9 @@ fn call(name: &str, args: &Value, server: &mut Server) -> Result<Reply, String> 
             let mut text = format!("{}  {}  arch {} ({}-bit)  base {}  entry {}\nsha256 {}\n", i.path, i.format.name(), i.arch, i.bitness, hex(i.image_base), hex(i.entry), i.sha256);
             text.push_str(&format!("{} functions ({} named, {} thunks, {} the file records, {} incomplete, {} never returning), {} strings, {} FLIRT\n",
                 i.functions, i.named, i.thunks, i.recorded, i.incomplete, i.noreturn, i.strings, i.flirt_matches));
+            if let Some(gaps) = &i.gaps_left {
+                text.push_str(&format!("note: {gaps}\n"));
+            }
             text.push_str(&format!("libraries: {}\n", i.libraries.join(", ")));
             text.push_str("sections:\n");
             if i.regions.is_empty() {

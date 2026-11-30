@@ -784,6 +784,9 @@ fn cmd_info(s: &Session, args: &[String]) {
         i.functions, i.named, i.thunks, i.recorded, i.incomplete, i.noreturn);
     println!("strings    : {}", i.strings);
     println!("analysis   : {}", i.abilities.describe(&i.arch));
+    if let Some(gaps) = &i.gaps_left {
+        println!("gaps       : {gaps}");
+    }
     if let Some(clr) = &i.clr {
         print!("{clr}");
     }

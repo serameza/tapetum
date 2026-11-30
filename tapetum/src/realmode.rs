@@ -35,7 +35,9 @@ fn header(d: &[u8]) -> Result<Header, String> {
     if d.len() < 0x1c || !d.starts_with(b"MZ") { return Err("not an MZ executable".into()); }
     let w = |at| word(d, at).unwrap() as usize;
     let (cblp, cp) = (w(2), w(4));
-    let image_len = (cp * 512).saturating_sub(if cblp != 0 { 512 - cblp } else { 0 }).min(d.len());
+    // (cblp is a number of bytes on the last page: more than a page is a whole page)
+    let last_page = if cblp != 0 { 512usize.saturating_sub(cblp) } else { 0 };
+    let image_len = (cp * 512).saturating_sub(last_page).min(d.len());
     let hdr = w(8) * 16;
     if hdr > image_len { return Err("MZ header size points past the load module".into()); }
     Ok(Header { hdr, image_len, nrelocs: w(6), reloc_at: w(0x18), minalloc: w(0x0a) * 16, ss: w(0x0e) as u16, ip: w(0x14) as u16, cs: w(0x16) as u16 })
@@ -324,8 +326,9 @@ impl Image {
     /// Real mode: far pointers stored in data (an offset word before a
     /// relocated code segment word) to code.
     pub fn far_code_pointers(&self) -> Vec<u64> {
-        let Ok(h) = header(&self.data) else { return vec![] };
+        // (only a real-mode image has them: a PE's MZ header is not read here)
         if self.architecture.as_deref() != Some("16") { return vec![]; }
+        let Ok(h) = header(&self.data) else { return vec![] };
         let mut out = Vec::new();
         for p in relocations(&self.data, &h) {
             let va = self.image_base + p as u64;
