@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-const TOOLS: [&str; 24] = [
-    "open_binary", "close_binary", "get_binary_info", "list_functions", "get_function", "decompile", "verify_decompilation", "disassemble",
+const TOOLS: [&str; 25] = [
+    "open_binary", "close_binary", "get_binary_info", "explain_binary", "list_functions", "get_function", "decompile", "verify_decompilation", "disassemble",
     "xrefs", "call_graph", "list_strings", "search_bytes", "read_bytes", "list_symbols", "list_switches", "emulate", "rename", "set_comment",
     "set_function_signature", "list_comments", "scan_containers", "dex_info", "dex_refs", "dex_reach",
 ];
@@ -231,6 +231,25 @@ fn arm64_functions_references_and_disassembly() {
     // what this image cannot do is said, as a tool error
     assert!(a.fails("decompile", json!({ "function": "0x140001000" })).contains("x86"));
     assert!(a.fails("emulate", json!({ "address": "0x140001000" })).contains("x86-64"));
+}
+
+/// An agent asks first what it is looking at: the reading says what the file
+/// is, what it can do and through which functions — in text and in JSON.
+#[test]
+fn an_agent_starts_with_the_reading() {
+    let dir = Temp::new();
+    let p = dir.file("tool.exe", &common::pe_with_imports());
+    let mut a = Agent::new();
+    assert!(a.fails("explain_binary", json!({})).contains("no binary open"));
+    a.open(&p);
+    let reading = a.text("explain_binary", json!({}));
+    assert!(reading.starts_with("In short: A 64-bit PE: a command-line program"), "{reading}");
+    assert!(reading.contains("used by 0x140001020") && reading.contains("a section is named `UPX0`"), "{reading}");
+    let report = a.tool("explain_binary", json!({}));
+    assert_eq!(report["structuredContent"]["capabilities"][0]["name"], "files");
+    assert_eq!(report["structuredContent"]["capabilities"][0]["functions"][0][0], 0x140001000u64);
+    assert_eq!(report["structuredContent"]["texts"][0]["excerpt"], "http://example.com/update");
+    assert_eq!(report["structuredContent"]["start"][0][2], "the entry point");
 }
 
 #[test]

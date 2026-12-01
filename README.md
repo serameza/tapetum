@@ -56,7 +56,9 @@ cargo install --git https://github.com/serameza/tapetum tapetum
 Then:
 
 ```
+tapetum explain program    # what it is and what it can do, in one reading
 tapetum info program      # what the file is, what it needs, what was found
+tapetum setup               # your AI agent gets tapetum's tools, in one command
 tapetum help              # everything else, by what you want to do
 ```
 
@@ -68,13 +70,14 @@ tapetum help              # everything else, by what you want to do
 | nothing else to install | is one executable: no Java, no Node, no analysis engine to set up |
 | any program, from any system | reads PE, ELF, Mach-O, DOS and raw blobs; analyses x86, x86-64 and ARM64, disassembles nine more processors |
 | to trust what you read | runs each function's machine code next to its C (`verify`) and says whether they agree |
-| an AI agent to do it | gives it 24 tools over the Model Context Protocol, from the same executable |
+| an AI agent to do it | gives it 25 tools over the Model Context Protocol, from the same executable; `tapetum setup` connects Claude Code, Codex or Gemini CLI |
 | something small, open and local | is about ten megabytes, Apache-2.0, sends nothing anywhere, and keeps your names and notes in text files beside the binary |
 
 ## What you can ask
 
 | The question | The command |
 |---|---|
+| What is this program? What can it do? Where do I start? | `tapetum explain program` |
 | What is this file? What does it need? | `tapetum info program` |
 | What does this program do? | `tapetum decompile program <address>` · every function: `tapetum decompile program --all --out program.c` |
 | Which functions are in it? | `tapetum functions program --filter strcpy` |
@@ -112,11 +115,21 @@ did not end or met an instruction the machine does not model.
 
 ## Use it from your AI agent
 
-The same executable is an MCP server. One line registers it:
+The same executable is an MCP server. One command connects your agent —
+Claude Code, Codex or Gemini CLI — and gives it a skill that says which tool
+answers which question:
+
+```
+tapetum setup
+```
+
+It uses each agent's own command, so the agent's configuration stays its own;
+`tapetum setup --dry-run` says what it would do. By hand:
 
 ```
 claude mcp add tapetum -- tapetum mcp      # Claude Code
 codex mcp add tapetum -- tapetum mcp       # Codex
+gemini mcp add tapetum tapetum mcp         # Gemini CLI
 ```
 
 Any other client takes it in its MCP configuration:

@@ -35,6 +35,7 @@ and references for ARM64 too.
 | The question | The tool |
 |---|---|
 | What is this file, what does it need, what was found? | `open_binary`, `get_binary_info` |
+| What is this program, what can it do, where do I start? | `explain_binary`: one reading — its kind, its capabilities with the functions behind them, the texts worth a look, the signs of packing, where to start |
 | What does this program do? | `list_functions` (a `filter` narrows by name or address), then `decompile` on the functions that matter |
 | What is this function: its size, its callers, its callees, the texts it reads? | `get_function` |
 | Where is this text used? | `list_strings` (with `filter`), then `xrefs` on the address |

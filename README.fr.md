@@ -57,7 +57,9 @@ cargo install --git https://github.com/serameza/tapetum tapetum
 Puis :
 
 ```
+tapetum explain program    # ce qu'il est et ce qu'il peut faire, en une lecture
 tapetum info program      # ce qu'est le fichier, ce qu'il lui faut, ce qui a été trouvé
+tapetum setup               # votre agent IA obtient les outils de tapetum, en une commande
 tapetum help              # tout le reste, classé par ce que vous voulez faire
 ```
 
@@ -69,13 +71,14 @@ tapetum help              # tout le reste, classé par ce que vous voulez faire
 | rien d'autre à installer | est un seul exécutable : pas de Java, pas de Node, pas de moteur d'analyse à configurer |
 | n'importe quel programme, de n'importe quel système | lit PE, ELF, Mach-O, DOS et les blobs bruts ; analyse x86, x86-64 et ARM64, désassemble neuf autres processeurs |
 | pouvoir vous fier à ce que vous lisez | exécute le code machine de chaque fonction à côté de son C (`verify`) et dit s'ils sont d'accord |
-| qu'un agent IA le fasse | lui donne 24 outils par le Model Context Protocol, depuis le même exécutable |
+| qu'un agent IA le fasse | lui donne 25 outils par le Model Context Protocol, depuis le même exécutable ; `tapetum setup` branche Claude Code, Codex ou Gemini CLI |
 | quelque chose de petit, d'ouvert et de local | pèse une dizaine de mégaoctets, est sous Apache-2.0, n'envoie rien nulle part, et garde vos noms et vos notes dans des fichiers texte à côté du binaire |
 
 ## Ce que vous pouvez lui demander
 
 | La question | La commande |
 |---|---|
+| C'est quoi, ce programme ? Que peut-il faire ? Par où commencer ? | `tapetum explain program` |
 | C'est quoi, ce fichier ? De quoi a-t-il besoin ? | `tapetum info program` |
 | Que fait ce programme ? | `tapetum decompile program <adresse>` · toutes les fonctions : `tapetum decompile program --all --out program.c` |
 | Quelles fonctions contient-il ? | `tapetum functions program --filter strcpy` |
@@ -114,11 +117,21 @@ la machine ne modélise pas.
 
 ## Depuis votre agent IA
 
-Le même exécutable est un serveur MCP. Une ligne l'inscrit :
+Le même exécutable est un serveur MCP. Une seule commande branche votre
+agent — Claude Code, Codex ou Gemini CLI — et lui donne le skill qui dit quel
+outil répond à quelle question :
+
+```
+tapetum setup
+```
+
+Elle passe par la commande de chaque agent, donc sa configuration reste la
+sienne ; `tapetum setup --dry-run` dit ce qu'elle ferait. À la main :
 
 ```
 claude mcp add tapetum -- tapetum mcp      # Claude Code
 codex mcp add tapetum -- tapetum mcp       # Codex
+gemini mcp add tapetum tapetum mcp         # Gemini CLI
 ```
 
 Tout autre client le prend dans sa configuration MCP :

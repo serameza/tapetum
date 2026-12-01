@@ -20,6 +20,7 @@ pub mod disasm_riscv;
 pub mod disasm_v850;
 pub mod dex;
 pub mod dotnet;
+pub mod explain;
 pub mod firmware;
 pub mod linuxdbg;
 pub mod mcp;
@@ -40,6 +41,7 @@ pub mod types;
 pub mod ir;
 pub mod report;
 pub mod session;
+pub mod setup;
 #[cfg(windows)]
 pub mod ui;
 #[cfg(not(windows))]

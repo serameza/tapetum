@@ -52,6 +52,66 @@ pub fn pe(machine: u16) -> Vec<u8> {
     b
 }
 
+/// A PE32+ with imports, for the tools that say what a program does: a
+/// command-line program that imports `CreateFileW` and `IsDebuggerPresent`
+/// from `KERNEL32.dll`.
+///
+/// - 0x140001000 (`sub rsp,28h; lea rcx,"http://…"; call [CreateFileW];
+///   xor eax,eax; add rsp,28h; ret`), its unwind data in `.rdata`
+/// - 0x140001020 (`call [IsDebuggerPresent]; test eax,eax; je +1; ret; ret`)
+///
+/// It also has the text `Software\Microsoft\Windows\CurrentVersion\Run`, an
+/// empty section named `UPX0`, the Rich header of Microsoft's linker, and
+/// the date 2023-11-14.
+pub fn pe_with_imports() -> Vec<u8> {
+    let mut b = vec![0u8; 0xe00];
+    let put = |b: &mut [u8], at: usize, bytes: &[u8]| b[at..at + bytes.len()].copy_from_slice(bytes);
+    b[..2].copy_from_slice(b"MZ"); u32le(&mut b, 0x3c, 0x80);
+    // the Rich header: `DanS`, a product, a count, `Rich`, each mixed with the same key
+    let key = 0x1234_5678u32;
+    u32le(&mut b, 0x40, 0x536E_6144 ^ key); u32le(&mut b, 0x44, 0x0104_1093 ^ key); u32le(&mut b, 0x48, 3 ^ key);
+    put(&mut b, 0x4c, b"Rich"); u32le(&mut b, 0x50, key);
+    put(&mut b, 0x80, b"PE\0\0"); u16le(&mut b, 0x84, 0x8664); u16le(&mut b, 0x86, 4); u32le(&mut b, 0x88, 1_700_000_000);
+    u16le(&mut b, 0x94, 240); u16le(&mut b, 0x96, 0x22);
+    let o = 0x98; u16le(&mut b, o, 0x20b); u32le(&mut b, o + 16, 0x1000); u64le(&mut b, o + 24, 0x140000000);
+    u32le(&mut b, o + 32, 0x1000); u32le(&mut b, o + 36, 0x200); u32le(&mut b, o + 56, 0x5000); u32le(&mut b, o + 60, 0x400);
+    // (the console subsystem)
+    u16le(&mut b, o + 68, 3);
+    u32le(&mut b, o + 108, 16); u32le(&mut b, o + 112 + 8, 0x2040); u32le(&mut b, o + 112 + 12, 0x3c); u32le(&mut b, o + 112 + 24, 0x3000); u32le(&mut b, o + 112 + 28, 24);
+    let sections: [(&[u8; 8], u32, u32, u32, u32, u32); 4] = [
+        (b".text\0\0\0", 0x1000, 0x100, 0x400, 0x200, 0x60000020),
+        (b".rdata\0\0", 0x2000, 0x600, 0x600, 0x600, 0x40000040),
+        (b".pdata\0\0", 0x3000, 0x20, 0xc00, 0x200, 0x40000040),
+        (b"UPX0\0\0\0\0", 0x4000, 0x1000, 0xe00, 0, 0x40000040),
+    ];
+    for (i, (name, va, vsize, file, raw, flags)) in sections.iter().enumerate() {
+        let s = 0x188 + 40 * i;
+        put(&mut b, s, *name); u32le(&mut b, s + 8, *vsize); u32le(&mut b, s + 12, *va); u32le(&mut b, s + 16, *raw); u32le(&mut b, s + 20, *file); u32le(&mut b, s + 36, *flags);
+    }
+    put(&mut b, 0x400, &[0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x0d, 0xb5, 0x10, 0x00, 0x00, 0xff, 0x15, 0xef, 0x0f, 0x00, 0x00, 0x33, 0xc0, 0x48, 0x83, 0xc4, 0x28, 0xc3]);
+    put(&mut b, 0x420, &[0xff, 0x15, 0xe2, 0x0f, 0x00, 0x00, 0x85, 0xc0, 0x74, 0x01, 0xc3, 0xc3]);
+    for (i, (begin, end, unwind)) in [(0x1000u32, 0x1018u32, 0x2120u32), (0x1020, 0x102c, 0x2130)].into_iter().enumerate() {
+        let at = 0xc00 + 12 * i; u32le(&mut b, at, begin); u32le(&mut b, at + 4, end); u32le(&mut b, at + 8, unwind);
+    }
+    // (the file offset of an address of `.rdata`)
+    let r = |rva: u32| 0x600 + rva as usize - 0x2000;
+    // the import address table and the lookup table, each ended by zero
+    for &at in &[0x2000u32, 0x2020] {
+        u64le(&mut b, r(at), 0x2082); u64le(&mut b, r(at) + 8, 0x2098); u64le(&mut b, r(at) + 16, 0);
+    }
+    // the import descriptor: the lookup table, the library, the address table
+    u32le(&mut b, r(0x2040), 0x2020); u32le(&mut b, r(0x2040) + 12, 0x2070); u32le(&mut b, r(0x2040) + 16, 0x2000);
+    put(&mut b, r(0x2070), b"KERNEL32.dll\0");
+    put(&mut b, r(0x2082), b"\0\0CreateFileW\0");
+    put(&mut b, r(0x2098), b"\0\0IsDebuggerPresent\0");
+    put(&mut b, r(0x20c0), b"http://example.com/update\0");
+    put(&mut b, r(0x20e0), b"Software\\Microsoft\\Windows\\CurrentVersion\\Run\0");
+    // the unwind data: one allocation of 0x28 bytes; no frame
+    put(&mut b, r(0x2120), &[0x01, 0x04, 0x01, 0x00, 0x12, 0x04, 0, 0]);
+    put(&mut b, r(0x2130), &[0x01, 0x00, 0x00, 0x00]);
+    b
+}
+
 /// An ELF64 with one `PT_LOAD` at 0x400000 (`R X`), no section headers,
 /// `memsz` bytes long, whose first byte is `ret`; `big` selects a
 /// big-endian MIPS machine.

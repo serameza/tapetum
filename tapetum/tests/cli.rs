@@ -25,7 +25,7 @@ fn help_lists_every_command() {
     let usage = ok(&["help"]);
     for command in ["info", "functions", "xrefs", "calls", "disasm", "strings", "symbols", "search", "switches", "decompile", "verify", "emulate",
         "rename", "comment", "bookmark", "types", "type-fn", "dex-refs", "dex-reach", "firmware", "diff", "similar", "dbg", "dbg-serve", "mcp", "ui",
-        "script", "plugin", "symbolic", "flirt-lib", "flirt-build", "flirt-scan", "analyze", "ir", "plugins"] {
+        "script", "plugin", "symbolic", "setup", "flirt-lib", "flirt-build", "flirt-scan", "analyze", "ir", "plugins"] {
         assert!(usage.contains(command), "help does not tell {command}");
     }
     assert!(usage.contains("--json") && usage.contains("--arch=") && usage.contains("--base"));
@@ -226,4 +226,155 @@ fn an_address_inside_a_function_names_the_function() {
     assert!(whole.contains("// 0x140001010"), "{whole}");
     assert_eq!(ok(&["decompile", &bin, "0x140001012"]), whole);
     assert_eq!(ok(&["decompile", &bin, "0x140001015"]), whole);
+}
+
+/// `explain`: what a program is, what it can do and with which functions,
+/// its texts, its signs of packing, where to start — in text, in JSON, and
+/// written to a file.
+#[test]
+fn explain_says_what_a_program_is_and_what_it_can_do() {
+    let dir = Temp::new();
+    let path = dir.file("tool.exe", &common::pe_with_imports());
+    let text = ok(&["explain", &path]);
+    assert!(text.starts_with("In short: A 64-bit PE: a command-line program of 3 584 bytes, made with Microsoft Visual C++. "), "{text}");
+    assert!(text.contains("kind:                      a command-line program\n"), "{text}");
+    assert!(text.contains("made with:                 Microsoft Visual C++ (the Rich header)\n"), "{text}");
+    assert!(text.contains("built:                     2023-11-14 ("), "{text}");
+    assert!(text.contains("digital signature:         none\n.NET:                      no\n"), "{text}");
+    assert!(text.contains("needs:                     KERNEL32.dll: 2 imported functions\n"), "{text}");
+    assert!(text.contains("  files          reads and writes files\n                 CreateFileW\n                 used by 0x140001000\n"), "{text}");
+    assert!(text.contains("  anti-analysis  looks for a debugger or measures time (the compiler's own code often does)\n                 IsDebuggerPresent\n                 used by 0x140001020\n"), "{text}");
+    assert!(text.contains("nothing found for: network, registry, runs programs, other processes, run-time code, services, cryptography, the machine, screen and keyboard, privileges\n"), "{text}");
+    assert!(text.contains("  web address\n      0x00000001400020c0  \"http://example.com/update\"   read by 0x140001000\n"), "{text}");
+    assert!(text.contains("  registry key\n      0x00000001400020e0  \"Software\\Microsoft\\Windows\\CurrentVersion\\Run\"\n"), "{text}");
+    assert!(text.contains("Packing\n  a section is named `UPX0`: a packer's\n"), "{text}");
+    assert!(text.contains("Where to start\n  0x0000000140001000                           the entry point\n"), "{text}");
+    // the same reading for a program
+    let report = json_of(&ok(&["explain", &path, "--json"]));
+    assert_eq!(report["summary"], text.lines().next().unwrap().trim_start_matches("In short: "));
+    let names: Vec<&str> = report["capabilities"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["files", "anti-analysis"]);
+    assert_eq!(report["capabilities"][0]["apis"], serde_json::json!(["CreateFileW"]));
+    assert_eq!(report["capabilities"][0]["functions"][0], serde_json::json!([0x140001000u64, "sub_140001000"]));
+    assert_eq!(report["packing"][0], "a section is named `UPX0`: a packer's");
+    assert_eq!(report["texts"][0]["kind"], "web address");
+    assert_eq!(report["start"][0][0], 0x140001000u64);
+    // … and written where asked
+    let out = dir.path().join("reading.txt");
+    ok(&["explain", &path, "--out", out.to_str().unwrap()]);
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), text);
+}
+
+/// A file that imports nothing says so instead of listing what was not found.
+#[test]
+fn explain_says_when_there_is_nothing_imported() {
+    let dir = Temp::new();
+    let path = dir.file("tiny.elf", &elf(0x100, false));
+    let text = ok(&["explain", &path]);
+    assert!(text.starts_with("In short: A 64-bit ELF: a program of 256 bytes. "), "{text}");
+    assert!(text.contains("kind:                      a program\n"), "{text}");
+    assert!(text.contains("dynamic loader:            none: a static program\n"), "{text}");
+    assert!(text.contains("  nothing to read in: the file imports no function"), "{text}");
+    assert!(!text.contains("nothing found for") && !text.contains("nothing recognised"), "{text}");
+    assert_eq!(json_of(&ok(&["explain", &path, "--json"]))["nothing_for"], serde_json::json!([]));
+}
+
+/// An agent that is not one: a program `name` on the `PATH` that writes the
+/// words it is given to `$SETUP_LOG`, answers `answer`, and exits `code`.
+fn fake_agent(bin: &std::path::Path, name: &str, answer: &str, code: i32) {
+    let _ = std::fs::create_dir(bin);
+    #[cfg(unix)]
+    {
+        let path = bin.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$SETUP_LOG\"\necho '{answer}'\nexit {code}\n")).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    std::fs::write(bin.join(format!("{name}.cmd")), format!("@echo off\r\necho %*>>\"%SETUP_LOG%\"\r\necho {answer}\r\nexit /b {code}\r\n")).unwrap();
+}
+
+/// `tapetum setup` with a home and a `PATH` of its own (the real one after
+/// them when `rest`).
+fn setup_in(bin: &std::path::Path, home: &std::path::Path, log: &std::path::Path, rest: bool) -> std::process::Command {
+    let mut path = vec![bin.to_path_buf()];
+    if rest { path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())); }
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_tapetum"));
+    command.env("PATH", std::env::join_paths(path).unwrap()).env("USERPROFILE", home).env("HOME", home).env("SETUP_LOG", log);
+    command
+}
+
+/// The words the fake agents were given, in the order they were.
+fn given(log: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(log).unwrap_or_default().replace('"', "").split_whitespace().map(str::to_string).collect()
+}
+
+fn said(out: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+}
+
+/// `setup` connects an agent with the agent's own command, and writes it
+/// the skill where it reads its skills.
+#[test]
+fn setup_connects_an_agent_with_its_own_command_and_writes_it_the_skill() {
+    let dir = Temp::new();
+    let (bin, home, log) = (dir.path().join("bin"), dir.path().join("home"), dir.path().join("log.txt"));
+    let exe = env!("CARGO_BIN_EXE_tapetum");
+    fake_agent(&bin, "claude", "Added stdio MCP server tapetum", 0);
+    fake_agent(&bin, "gemini", "Added MCP server tapetum", 0);
+    // for all the user's work: Claude Code keeps a server for that
+    let out = setup_in(&bin, &home, &log, true).args(["setup", "--client", "claude", "--json"]).output().unwrap();
+    assert!(out.status.success(), "{}", said(&out));
+    let reading: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reading.len(), 1);
+    assert_eq!(reading[0]["status"], "connected");
+    assert_eq!(reading[0]["command"], serde_json::json!(["mcp", "add", "-s", "user", "tapetum", "--", exe, "mcp"]));
+    assert_eq!(given(&log), ["mcp", "add", "-s", "user", "tapetum", "--", exe, "mcp"]);
+    assert_eq!(std::fs::read_to_string(home.join(".claude/skills/tapetum/SKILL.md")).unwrap(), include_str!("../../skills/tapetum/SKILL.md"));
+    // for this directory alone
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let _ = std::fs::remove_file(&log);
+    let out = setup_in(&bin, &home, &log, true).current_dir(&project).args(["setup", "--client", "claude", "--project"]).output().unwrap();
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(given(&log), ["mcp", "add", "-s", "project", "tapetum", "--", exe, "mcp"]);
+    assert!(project.join(".claude/skills/tapetum/SKILL.md").is_file());
+    // Gemini CLI keeps a server where it is, and takes no scope
+    let _ = std::fs::remove_file(&log);
+    let out = setup_in(&bin, &home, &log, true).current_dir(&project).args(["setup", "--client", "gemini"]).output().unwrap();
+    let text = said(&out);
+    assert!(out.status.success() && text.contains("connected") && text.contains("gemini mcp add tapetum"), "{text}");
+    assert_eq!(given(&log), ["mcp", "add", "tapetum", exe, "mcp"]);
+    assert!(project.join(".gemini/skills/tapetum/SKILL.md").is_file());
+    assert!(!home.join(".gemini").exists());
+}
+
+/// A server registered already is registered again; an agent that is not
+/// installed is said; a dry run runs nothing.
+#[test]
+fn setup_starts_over_says_what_is_missing_and_runs_nothing_on_a_dry_run() {
+    let dir = Temp::new();
+    let (bin, home, log) = (dir.path().join("bin"), dir.path().join("home"), dir.path().join("log.txt"));
+    let exe = env!("CARGO_BIN_EXE_tapetum");
+    fake_agent(&bin, "claude", "MCP server tapetum already exists in user config", 1);
+    let add: Vec<String> = ["mcp", "add", "-s", "user", "tapetum", "--", exe, "mcp"].iter().map(|s| s.to_string()).collect();
+    let mut expected = add.clone();
+    expected.extend(["mcp", "remove", "-s", "user", "tapetum"].iter().map(|s| s.to_string()));
+    expected.extend(add);
+    let out = setup_in(&bin, &home, &log, true).args(["setup", "--client", "claude", "--json"]).output().unwrap();
+    assert_eq!(json_of(&said(&out))[0]["status"], "already connected");
+    assert_eq!(given(&log), expected);
+    // (the tools work; the skill is there for them to be used well)
+    assert!(home.join(".claude/skills/tapetum/SKILL.md").is_file());
+    // not installed: said, and it fails
+    let out = setup_in(&bin, &home, &log, false).args(["setup", "--client", "codex"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = said(&out);
+    assert!(text.contains("codex") && text.contains("Codex") && text.contains("not installed (not found on the PATH)"), "{text}");
+    // a dry run runs nothing and writes nothing
+    let out = setup_in(&bin, &home, &log, true).args(["setup", "--client", "claude", "--dry-run"]).output().unwrap();
+    let text = said(&out);
+    assert!(out.status.success() && text.contains("would connect") && text.contains("it would be written"), "{text}");
+    // a name that is not an agent's, a flag that is not one
+    assert_eq!(setup_in(&bin, &home, &log, true).args(["setup", "--client", "cursor"]).output().unwrap().status.code(), Some(2));
+    assert_eq!(setup_in(&bin, &home, &log, true).args(["setup", "--please"]).output().unwrap().status.code(), Some(2));
 }

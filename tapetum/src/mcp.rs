@@ -90,6 +90,8 @@ fn tools() -> Value {
           "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false } },
         { "name": "get_binary_info", "description": "The open file at a glance: format, architecture, base, entry, the sections and their rights, libraries, imports, exports, what was found, what the tools can do for it.",
           "inputSchema": { "type": "object", "properties": {} }, "annotations": ro },
+        { "name": "explain_binary", "description": "The open file in one reading, to start from: what it is (format, kind, what made it, when), what it can do (network, files, the registry, starting programs, other processes, cryptography…) with the functions that do it, the texts worth a look (addresses, domains, commands, keys), the signs of packing, and where to start reading.",
+          "inputSchema": { "type": "object", "properties": {} }, "annotations": ro.clone() },
         { "name": "list_functions", "description": "Functions: address, size in bytes, number of callers, name. Paged, with a text filter.",
           "inputSchema": { "type": "object", "properties": listing_schema("name or address") }, "annotations": ro.clone() },
         { "name": "get_function", "description": "One function at a glance: its size and flags, what calls it, what it calls (imports and pointers named), the strings and data it reads, its basic blocks.",
@@ -209,6 +211,11 @@ fn call(name: &str, args: &Value, server: &mut Server) -> Result<Reply, String> 
             }
             text.push_str(&format!("{}\n", i.abilities.describe(&i.arch)));
             Ok(Reply::lines(text, to_json(&i)))
+        }
+        "explain_binary" => {
+            let s = server.session()?;
+            let report = crate::explain::explain(&s);
+            Ok(Reply::lines(crate::explain::render(&report), to_json(&report)))
         }
         "list_functions" => {
             let s = server.session()?;

@@ -17,6 +17,7 @@ struct Help {
 /// Every command. The first screen, `help <command>`, `help all` and the
 /// command table of `docs/REFERENCE.md` (a test keeps them equal) come from it.
 const HELP: &[Help] = &[
+    Help { command: "explain", line: "explain <file> [--out file] [--json]", what: "The program in one reading: what it is, what it can do (the network, files, the registry, other processes, cryptography…), the texts worth a look, signs of packing, and where to start reading. Each fact comes with the function it comes from.", options: "--out file  the reading written there", example: "tapetum explain program.exe" },
     Help { command: "info", line: "info <file>", what: "What the file is: its format, its sections, the libraries it needs, how many functions and strings were found.", options: "", example: "tapetum info program.exe" },
     Help { command: "functions", line: "functions <file> [--filter=text] [--offset=n --limit=n] [--no-flirt]", what: "The functions: address, size, who calls them, name.", options: "--filter=text  only those whose address or name holds the text\n--offset=n --limit=n  one page of them\n--no-flirt  without the signature databases", example: "tapetum functions program.exe --filter strcmp" },
     Help { command: "decompile", line: "decompile <file> <address|name|--all> [--out file] [--il] [--listing]", what: "A function as C (x86, x86-64, x86-16); an address inside a function gives the function.", options: "--all  every function\n--out file  all of it in one file\n--il  the IR as it was structured\n--listing  the first lift, an instruction at a time", example: "tapetum decompile program.exe 0x140001ef0" },
@@ -48,7 +49,8 @@ const HELP: &[Help] = &[
     Help { command: "flirt-build", line: "flirt-build <library> <module> <out.reasig>", what: "A signature database built from a program, to name its code inside another program.", options: "", example: "tapetum flirt-build msvcrt.dll msvcrt msvcrt.reasig" },
     Help { command: "flirt-lib", line: "flirt-lib <out.reasig> <static.lib>...", what: "A signature database built from static libraries.", options: "", example: "tapetum flirt-lib static.reasig libcmt.lib" },
     Help { command: "flirt-scan", line: "flirt-scan <file> <db.reasig> [--apply]", what: "The functions a signature database recognises.", options: "--apply  write their names beside the file", example: "tapetum flirt-scan program.exe msvcrt.reasig" },
-    Help { command: "mcp", line: "mcp", what: "The MCP server: an AI agent's way into tapetum (24 tools). `tapetum help mcp` says how to connect one.", options: "", example: "tapetum mcp" },
+    Help { command: "setup", line: "setup [--client claude|codex|gemini] [--project] [--dry-run] [--json]", what: "Connect your AI agent in one command (Claude Code, Codex, Gemini CLI): it gets tapetum's tools, and the skill that says which tool answers which question. It changes the agent's configuration.", options: "--client NAME  that agent alone\n--project  for this directory only, not for all your work (Gemini CLI always works in the directory it is in)\n--dry-run  say what would be done, do nothing", example: "tapetum setup" },
+    Help { command: "mcp", line: "mcp", what: "The MCP server: an AI agent's way into tapetum (25 tools). `tapetum help mcp` says how to connect one.", options: "", example: "tapetum mcp" },
     Help { command: "ui", line: "ui [file]", what: "A native window: the functions, the strings, the disassembly and the C (Windows only).", options: "", example: "tapetum ui program.exe" },
     Help { command: "dbg", line: "dbg <file> --bp=0xVA[,...] [--args \"a b\"] [--remote host:port] [--key k] [--hold] [--pid N] [--hwbp=VA] [--mem=VA:len]", what: "A program run under the debugger, stopped where you say (Windows: x64, WOW64, 16-bit DOS).", options: "--bp=0xVA[,...]  breakpoints, by address\n--hwbp=VA  a hardware breakpoint\n--mem=VA:len  the memory shown at each stop\n--args \"…\"  the program's arguments\n--pid N  attach to a running process\n--remote host:port --key k  through a remote agent, dbg-serve\n--hold  leave the program running after the session", example: "tapetum dbg program.exe --bp=0x140001ef0" },
     Help { command: "dbg-serve", line: "dbg-serve [--listen 127.0.0.1] [--port 47632] [--key k]", what: "The debugger's remote agent: a tapetum on another machine connects to it.", options: "", example: "tapetum dbg-serve --port 47632" },
@@ -57,13 +59,14 @@ const HELP: &[Help] = &[
 /// The first screen: five commands to start with, then where each goal leads.
 const WELCOME: &str = "tapetum — see inside a binary: its functions, its strings, and C for each one
 
+  tapetum explain program                  what it is and what it can do, in one reading
   tapetum info program                     what the file is, what it needs, what was found
   tapetum decompile program <address>      a function as C
-  tapetum functions program --filter txt   the functions
   tapetum strings program --filter txt     the texts
   tapetum xrefs program <address>          who uses it
 
 I want to…                                       Command
+  know what a program is and what it can do →   explain
   know what a file is, and what it needs    →   info
   see what a program does, as C             →   decompile          (all of it: --all --out program.c)
   list its functions, find one by name      →   functions --filter
@@ -82,7 +85,7 @@ I want to…                                       Command
   run a function on registers I choose      →   emulate    ·    symbolic
   script it                                 →   script    ·    plugin    ·    plugins
   name library code by its bytes            →   flirt-build  ·  flirt-lib  ·  flirt-scan
-  let my AI agent use it                    →   mcp                  (tapetum help mcp)
+  let my AI agent use it                    →   setup                (then mcp; tapetum help mcp)
   debug a program, or open the window       →   dbg  ·  dbg-serve  ·  ui     (Windows)
 
 Any file: PE (Windows), ELF (Linux), Mach-O (macOS), a DOS program, or a raw
@@ -137,13 +140,18 @@ fn help_json() -> String {
 /// `help mcp`: how an AI agent gets in.
 const MCP_HELP: &str = "tapetum mcp — let an AI agent use tapetum
 
-The server speaks the Model Context Protocol on stdin and stdout: 24 tools
+The server speaks the Model Context Protocol on stdin and stdout: 25 tools
 (open a binary, its functions, who calls what, the strings, the decompiled C,
 a decompilation checked, renames and comments). It starts no program, and it
 marks everything read from a binary as untrusted.
 
+The shortest way: tapetum setup does it for Claude Code, Codex and Gemini CLI
+(it registers the server with the agent and writes the skill) — tapetum help setup.
+
+By hand:
   Claude Code        claude mcp add tapetum -- tapetum mcp
   Codex              codex mcp add tapetum -- tapetum mcp
+  Gemini CLI         gemini mcp add tapetum tapetum mcp
   Any other client, in its MCP configuration (the path of the executable when
   it is not on the PATH):
     { \"mcpServers\": { \"tapetum\": { \"command\": \"tapetum\", \"args\": [\"mcp\"] } } }
@@ -178,7 +186,7 @@ macro_rules! print {
 }
 
 /// The commands that ask the analysis of a binary.
-const SESSION_COMMANDS: &[&str] = &["info", "functions", "strings", "xrefs", "disasm", "calls", "search", "switches", "symbols", "decompile", "verify", "rename", "comment"];
+const SESSION_COMMANDS: &[&str] = &["explain", "info", "functions", "strings", "xrefs", "disasm", "calls", "search", "switches", "symbols", "decompile", "verify", "rename", "comment"];
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -206,6 +214,32 @@ fn main() {
     if args.len() >= 2 && args[1] == "mcp" {
         // deep call chains recurse through prototype inference
         std::thread::Builder::new().stack_size(512 << 20).spawn(tapetum::mcp::serve).expect("thread").join().ok();
+        return;
+    }
+    if args.len() >= 2 && args[1] == "setup" {
+        // (no binary to open: flags alone)
+        let (mut only, mut bad) = (None, None);
+        let (mut project, mut dry, mut json) = (false, false, false);
+        let mut i = 2;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--client" if i + 1 < args.len() && !args[i + 1].starts_with("--") => { only = Some(args[i + 1].clone()); i += 2; }
+                "--project" => { project = true; i += 1; }
+                "--dry-run" => { dry = true; i += 1; }
+                "--json" => { json = true; i += 1; }
+                other => { bad = Some(other.to_string()); i += 1; }
+            }
+        }
+        if let Some(bad) = bad {
+            eprintln!("error: `setup` does not take `{bad}`\nusage: tapetum setup [--client claude|codex|gemini] [--project] [--dry-run] [--json]\n  `tapetum help setup` says more");
+            exit(2);
+        }
+        let outcomes = match tapetum::setup::run(only.as_deref(), project, dry) {
+            Ok(o) => o,
+            Err(e) => { eprintln!("error: {e}"); exit(2); }
+        };
+        if json { println!("{}", serde_json::to_string_pretty(&outcomes).unwrap()); } else { print!("{}", tapetum::setup::render(&outcomes)); }
+        if !dry && !outcomes.iter().any(|o| o.status.starts_with("connected") || o.status == "already connected") { exit(1); }
         return;
     }
     if args.len() >= 2 && args[1] == "dbg-serve" {
@@ -770,6 +804,16 @@ fn cmd_type_fn(img: &Image, rest: &[String]) {
 /// prints (`--json` prints what a program reads).
 fn cmd_session(cmd: &str, args: &[String], mut s: Session) {
     match cmd {
+        "explain" => {
+            let report = tapetum::explain::explain(&s);
+            let mut body = if args.iter().any(|a| a == "--json") { serde_json::to_string_pretty(&report).unwrap() } else { tapetum::explain::render(&report) };
+            // (one last newline, on the screen and in a file alike)
+            if !body.ends_with('\n') { body.push('\n'); }
+            match flag_value(args, "--out") {
+                Some(path) => if let Err(e) = std::fs::write(&path, &body) { eprintln!("error: {e}"); exit(1); },
+                None => print!("{body}"),
+            }
+        }
         "info" => cmd_info(&s, args),
         "functions" => cmd_functions(&s, args),
         "strings" => cmd_strings(&s, args),

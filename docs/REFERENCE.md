@@ -25,6 +25,7 @@ Every command, as `tapetum help all` and `tapetum help <command>` tell them (a t
 
 | Command | How it is written | What it gives | Options | Example |
 |---|---|---|---|---|
+| `explain` | `explain <file> [--out file] [--json]` | The program in one reading: what it is, what it can do (the network, files, the registry, other processes, cryptography…), the texts worth a look, signs of packing, and where to start reading. Each fact comes with the function it comes from. | `--out file  the reading written there` | `tapetum explain program.exe` |
 | `info` | `info <file>` | What the file is: its format, its sections, the libraries it needs, how many functions and strings were found. | none | `tapetum info program.exe` |
 | `functions` | `functions <file> [--filter=text] [--offset=n --limit=n] [--no-flirt]` | The functions: address, size, who calls them, name. | `--filter=text  only those whose address or name holds the text`<br>`--offset=n --limit=n  one page of them`<br>`--no-flirt  without the signature databases` | `tapetum functions program.exe --filter strcmp` |
 | `decompile` | `decompile <file> <address\|name\|--all> [--out file] [--il] [--listing]` | A function as C (x86, x86-64, x86-16); an address inside a function gives the function. | `--all  every function`<br>`--out file  all of it in one file`<br>`--il  the IR as it was structured`<br>`--listing  the first lift, an instruction at a time` | `tapetum decompile program.exe 0x140001ef0` |
@@ -56,7 +57,8 @@ Every command, as `tapetum help all` and `tapetum help <command>` tell them (a t
 | `flirt-build` | `flirt-build <library> <module> <out.reasig>` | A signature database built from a program, to name its code inside another program. | none | `tapetum flirt-build msvcrt.dll msvcrt msvcrt.reasig` |
 | `flirt-lib` | `flirt-lib <out.reasig> <static.lib>...` | A signature database built from static libraries. | none | `tapetum flirt-lib static.reasig libcmt.lib` |
 | `flirt-scan` | `flirt-scan <file> <db.reasig> [--apply]` | The functions a signature database recognises. | `--apply  write their names beside the file` | `tapetum flirt-scan program.exe msvcrt.reasig` |
-| `mcp` | `mcp` | The MCP server: an AI agent's way into tapetum (24 tools). `tapetum help mcp` says how to connect one. | none | `tapetum mcp` |
+| `setup` | `setup [--client claude\|codex\|gemini] [--project] [--dry-run] [--json]` | Connect your AI agent in one command (Claude Code, Codex, Gemini CLI): it gets tapetum's tools, and the skill that says which tool answers which question. It changes the agent's configuration. | `--client NAME  that agent alone`<br>`--project  for this directory only, not for all your work (Gemini CLI always works in the directory it is in)`<br>`--dry-run  say what would be done, do nothing` | `tapetum setup` |
+| `mcp` | `mcp` | The MCP server: an AI agent's way into tapetum (25 tools). `tapetum help mcp` says how to connect one. | none | `tapetum mcp` |
 | `ui` | `ui [file]` | A native window: the functions, the strings, the disassembly and the C (Windows only). | none | `tapetum ui program.exe` |
 | `dbg` | `dbg <file> --bp=0xVA[,...] [--args "a b"] [--remote host:port] [--key k] [--hold] [--pid N] [--hwbp=VA] [--mem=VA:len]` | A program run under the debugger, stopped where you say (Windows: x64, WOW64, 16-bit DOS). | `--bp=0xVA[,...]  breakpoints, by address`<br>`--hwbp=VA  a hardware breakpoint`<br>`--mem=VA:len  the memory shown at each stop`<br>`--args "…"  the program's arguments`<br>`--pid N  attach to a running process`<br>`--remote host:port --key k  through a remote agent, dbg-serve`<br>`--hold  leave the program running after the session` | `tapetum dbg program.exe --bp=0x140001ef0` |
 | `dbg-serve` | `dbg-serve [--listen 127.0.0.1] [--port 47632] [--key k]` | The debugger's remote agent: a tapetum on another machine connects to it. | none | `tapetum dbg-serve --port 47632` |
@@ -71,11 +73,29 @@ in JSON with `--json`, and take `--filter`, `--offset` and `--limit`.
 `tapetum mcp` is a [Model Context Protocol](https://modelcontextprotocol.org)
 server on stdin and stdout (JSON-RPC 2.0; protocol versions 2024-11-05,
 2025-03-26 and 2025-06-18). An agent that can start a local program can use
-it:
+it.
+
+`tapetum setup` does the two things an agent needs — it registers the server
+with each of Claude Code, Codex and Gemini CLI it finds on the `PATH`, using
+the agent's own command (so the agent's configuration stays its own), and it
+writes the skill where the agent reads its skills:
 
 ```
-claude mcp add tapetum -- tapetum mcp      # Claude Code
-codex mcp add tapetum -- tapetum mcp       # Codex
+tapetum setup                 # Claude Code for all your work, Gemini CLI for this directory
+tapetum setup --project       # Claude Code for this directory only (.mcp.json)
+tapetum setup --dry-run       # what would be run and written
+```
+
+A server registered already is registered again, so that it is this tapetum.
+The exit status is 0 when an agent was connected, 1 when none was, 2 for an
+argument it does not take.
+
+By hand, the same commands:
+
+```
+claude mcp add -s user tapetum -- tapetum mcp   # Claude Code
+codex mcp add tapetum -- tapetum mcp            # Codex
+gemini mcp add tapetum tapetum mcp              # Gemini CLI
 ```
 
 Any other client takes it in its MCP configuration — `"command"` being the
@@ -93,11 +113,11 @@ path of the executable when it is not on the `PATH`:
 [`skills/tapetum/SKILL.md`](skills/tapetum/SKILL.md): which tool answers which
 question, and how to read what comes back.
 
-Twenty-four tools, each answering in text and in JSON, with paged lists:
+Twenty-five tools, each answering in text and in JSON, with paged lists:
 
 - open and close: `open_binary` (PE, ELF, Mach-O, DOS, a blob with `arch` and
   `base`), `close_binary`
-- read: `get_binary_info`, `list_functions`, `get_function`, `disassemble`,
+- read: `explain_binary`, `get_binary_info`, `list_functions`, `get_function`, `disassemble`,
   `xrefs`, `call_graph`, `list_strings`, `list_symbols`, `list_switches`,
   `search_bytes`, `read_bytes`, `decompile`, `verify_decompilation`, `emulate`
 - write, in `<binary>.rsym` and `<binary>.rstype`: `rename`, `set_comment`,
