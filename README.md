@@ -6,8 +6,9 @@
 
 # tapetum
 
-### **Know what a program does when you don't have its source.**
-### **In one command, in a second.**
+### Know what a program does when you don't have its source.
+
+**In one command, in a second — no project, no Java, one executable.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/serameza/tapetum/ci.yml?style=for-the-badge&label=CI)](https://github.com/serameza/tapetum/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/serameza/tapetum?style=for-the-badge)](https://github.com/serameza/tapetum/releases/latest)
@@ -19,7 +20,9 @@
 
 <br>
 
-**Quick start**&nbsp; &nbsp;<code>tapetum explain <i>program</i></code>&nbsp; what a program is and what it can do&nbsp; &nbsp;·&nbsp; &nbsp;<code>tapetum setup</code>&nbsp; connect your AI agent
+**Quick start**<br>
+<code>tapetum explain <i>program</i></code> &nbsp; what a program is and what it can do<br>
+<code>tapetum setup</code> &nbsp; connect your AI agent (Claude Code, Codex, Gemini CLI)
 
 <br>
 
