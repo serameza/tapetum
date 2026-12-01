@@ -1,6 +1,6 @@
 [package]
 name = "tapetum"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "A pure-Rust reverse-engineering workbench: PE, ELF, Mach-O and DOS loaders, multi-architecture disassembly, function discovery, cross-references, an x86 decompiler, signature scanning, and an MCP server for agents"
 license = "Apache-2.0"
