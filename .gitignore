@@ -23,10 +23,11 @@
 !/docs/
 /docs/*
 !/docs/REFERENCE.md
-# …and the two images of the README: the logo, and a real screenshot of the terminal
+# …and the images of the README: the logo (SVG, and PNG square for an avatar), a real screenshot
 !/docs/assets/
 /docs/assets/*
 !/docs/assets/tapetum-logo.svg
+!/docs/assets/tapetum-logo.png
 !/docs/assets/tapetum-terminal.png
 !/skills/
 /skills/*
