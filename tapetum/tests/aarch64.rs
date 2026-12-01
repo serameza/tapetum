@@ -141,6 +141,20 @@ fn an_import_stub_is_a_thunk() {
     assert_eq!(func(&an, 2).code_size(), 12);
 }
 
+/// A stub a record names as a function (a Mach-O whose `__stubs` begins under
+/// a symbol) does not take the stubs after it for the cases of its `br`: a
+/// stub is a thing of its own, whole as it is.
+#[test]
+fn a_stub_does_not_take_the_stubs_after_it() {
+    let code = [adrp(0, 16, DATA), ldr(16, 16, 0), br(16), adrp(3, 16, DATA), ldr(16, 16, 8), br(16), adrp(6, 16, DATA), ldr(16, 16, 16), br(16)];
+    let mut img = image(&code, &[0u8; 24]);
+    img.exports.push((at(0), "thunk".into()));
+    let an = aarch64::analyze(&img);
+    assert_eq!(an.functions.iter().map(|f| (f.va, f.code_size())).collect::<Vec<_>>(), [(at(0), 12)]);
+    assert_eq!(func(&an, 0).thunk, Some(DATA));
+    assert!(!func(&an, 0).incomplete);
+}
+
 /// Padding and words that are not instructions are not code, and do not
 /// widen the function before them. (Code that no record, call, branch or
 /// pointer reaches is not searched for: the second function is an export.)

@@ -836,6 +836,8 @@ impl<'a> Ctx<'a> {
             // (a switch table is data, wherever it lies)
             if let Some(&(_, end)) = g.tables.iter().find(|&&(a, b)| (a..b).contains(&ip)) { ip = end; continue; }
             let start = ip;
+            // (an import stub is a thing of its own: what follows a stub's `br` is the next stub, not the case of a switch)
+            if let Some((_, len)) = stub_slot(&mut |at| word(self.img, at).map(|w| decode(w, at)), start) { ip = start + len; continue; }
             let mut run = BTreeMap::new();
             let (mut ends, mut clean) = (false, true);
             while ip < bound && !g.ins.contains_key(&ip) {
@@ -1168,12 +1170,14 @@ pub fn analyze_with(img: &Image, extra_noret: &BTreeMap<u64, String>) -> Analysi
             });
         }
         let noreturn = noret.contains(&va);
-        let incomplete = g.cut || g.broken || blocks.iter().any(|b| b.indirect);
+        // (a thunk ends in the jump it exists for: nothing is missing)
+        let thunk = thunk_of(&g);
+        let incomplete = thunk.is_none() && (g.cut || g.broken || blocks.iter().any(|b| b.indirect));
         let recorded = cx.meta.contains_key(&va);
         // (nothing decoded: the file records a function where there is no instruction)
         an.functions.push(Func {
             va, end: g.end().max(va), from_entry: va == img.entry, from_call: called.contains(&va), from_metadata: recorded,
-            blocks, incomplete, noreturn, thunk: thunk_of(&g),
+            blocks, incomplete, noreturn, thunk,
         });
     }
     for list in an.code_refs.values_mut() { list.sort_unstable_by_key(|&(site, _)| site); list.dedup(); }
