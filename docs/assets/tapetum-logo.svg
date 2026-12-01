@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="tapetum">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1120"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+    <radialGradient id="iris" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#a5f3fc"/>
+      <stop offset="0.55" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#0e7490"/>
+    </radialGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#night)"/>
+  <!-- the tapetum: the layer of the eye that gives back light in the dark -->
+  <circle cx="128" cy="128" r="40" fill="url(#iris)"/>
+  <circle cx="128" cy="128" r="17" fill="#0b1120"/>
+  <circle cx="142" cy="114" r="7" fill="#ffffff" opacity="0.92"/>
+  <path d="M40 128 C78 70 178 70 216 128 C178 186 78 186 40 128 Z" fill="none" stroke="url(#glow)" stroke-width="14" stroke-linejoin="round"/>
+</svg>

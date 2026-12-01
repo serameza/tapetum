@@ -1,17 +1,37 @@
+<div align="center">
+
+[English](README.md) · **Français**
+
+<img src="docs/assets/tapetum-logo.svg" alt="tapetum" width="120" height="120">
+
 # tapetum
 
-**Sachez ce que fait un programme compilé quand vous n'en avez pas les
-sources — en une commande, en une seconde.**
+### **Sachez ce que fait un programme quand vous n'en avez pas les sources.**
+### **En une commande, en une seconde.**
+
+[![CI](https://img.shields.io/github/actions/workflow/status/serameza/tapetum/ci.yml?style=for-the-badge&label=CI)](https://github.com/serameza/tapetum/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/serameza/tapetum?style=for-the-badge)](https://github.com/serameza/tapetum/releases/latest)
+[![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue?style=for-the-badge)](LICENSE)
+[![Windows · Linux · macOS](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-4493F8?style=for-the-badge)](docs/REFERENCE.md#platforms)
+[![MCP : 25 outils pour votre agent IA](https://img.shields.io/badge/MCP-25%20outils-8A2BE2?style=for-the-badge)](#depuis-votre-agent-ia)
+
+[Voyez-le travailler](#voyez-le-travailler) · [L'installer](#linstaller) · [Pourquoi tapetum](#pourquoi-tapetum) · [Ce que vous pouvez lui demander](#ce-que-vous-pouvez-lui-demander) · [Agent IA](#depuis-votre-agent-ia) · [Par rapport aux autres](#par-rapport-aux-autres)
+
+<br>
+
+**Pour commencer**&nbsp; &nbsp;<code>tapetum explain <i>programme</i></code>&nbsp; ce qu'est un programme et ce qu'il peut faire&nbsp; &nbsp;·&nbsp; &nbsp;<code>tapetum setup</code>&nbsp; brancher votre agent IA
+
+<br>
+
+<img src="docs/assets/tapetum-terminal.png" alt="tapetum sur un programme Windows : explain dit ce qu'est le programme et ce qu'il peut faire, decompile écrit une fonction en C, verify exécute le code machine à côté du C et dit qu'ils sont d'accord" width="1000">
+
+</div>
 
 tapetum lit n'importe quel programme — Windows, Linux, macOS, un exécutable
 DOS, un morceau de firmware —, trouve ses fonctions et les réécrit en C
 lisible. C'est un seul exécutable : rien d'autre à installer, pas de projet à
 créer, pas de Java, pas de base de données. Il tourne dans un terminal, et il
 a un serveur MCP intégré, pour que votre agent IA s'en serve à votre place.
-
-[![CI](https://github.com/serameza/tapetum/actions/workflows/ci.yml/badge.svg)](https://github.com/serameza/tapetum/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/serameza/tapetum)](https://github.com/serameza/tapetum/releases/latest)
-[![Licence : Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
 ## Voyez-le travailler
 
@@ -62,6 +82,11 @@ tapetum info program      # ce qu'est le fichier, ce qu'il lui faut, ce qui a é
 tapetum setup               # votre agent IA obtient les outils de tapetum, en une commande
 tapetum help              # tout le reste, classé par ce que vous voulez faire
 ```
+
+> [!TIP]
+> Un agent IA — Claude Code, Codex ou Gemini CLI ? `tapetum setup` le branche
+> en une commande, et lui donne un skill qui dit quel outil répond à quelle
+> question.
 
 ## Pourquoi tapetum
 

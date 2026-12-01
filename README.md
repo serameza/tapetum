@@ -1,17 +1,37 @@
+<div align="center">
+
+**English** · [Français](README.fr.md)
+
+<img src="docs/assets/tapetum-logo.svg" alt="tapetum" width="120" height="120">
+
 # tapetum
 
-**Know what a compiled program does when you don't have its source — in one
-command, in a second.**
+### **Know what a program does when you don't have its source.**
+### **In one command, in a second.**
+
+[![CI](https://img.shields.io/github/actions/workflow/status/serameza/tapetum/ci.yml?style=for-the-badge&label=CI)](https://github.com/serameza/tapetum/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/serameza/tapetum?style=for-the-badge)](https://github.com/serameza/tapetum/releases/latest)
+[![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue?style=for-the-badge)](LICENSE)
+[![Windows · Linux · macOS](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-4493F8?style=for-the-badge)](docs/REFERENCE.md#platforms)
+[![MCP: 25 tools for your AI agent](https://img.shields.io/badge/MCP-25%20tools-8A2BE2?style=for-the-badge)](#use-it-from-your-ai-agent)
+
+[See it work](#see-it-work) · [Get it](#get-it) · [Why tapetum](#why-tapetum) · [What you can ask](#what-you-can-ask) · [AI agent](#use-it-from-your-ai-agent) · [How it compares](#how-it-compares)
+
+<br>
+
+**Quick start**&nbsp; &nbsp;<code>tapetum explain <i>program</i></code>&nbsp; what a program is and what it can do&nbsp; &nbsp;·&nbsp; &nbsp;<code>tapetum setup</code>&nbsp; connect your AI agent
+
+<br>
+
+<img src="docs/assets/tapetum-terminal.png" alt="tapetum on a Windows program: explain says what the program is and what it can do, decompile writes a function as C, verify runs the machine code next to the C and says they agree" width="1000">
+
+</div>
 
 tapetum reads any program — Windows, Linux, macOS, a DOS executable, a chunk
 of firmware — finds its functions, and writes them back as C you can read.
 It is one executable: nothing else to install, no project to create, no Java,
 no database. It runs in a terminal, and it has an MCP server built in, so your
 AI agent can use it for you.
-
-[![CI](https://github.com/serameza/tapetum/actions/workflows/ci.yml/badge.svg)](https://github.com/serameza/tapetum/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/serameza/tapetum)](https://github.com/serameza/tapetum/releases/latest)
-[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
 ## See it work
 
@@ -61,6 +81,11 @@ tapetum info program      # what the file is, what it needs, what was found
 tapetum setup               # your AI agent gets tapetum's tools, in one command
 tapetum help              # everything else, by what you want to do
 ```
+
+> [!TIP]
+> Have an AI agent — Claude Code, Codex or Gemini CLI? `tapetum setup`
+> connects it in one command, and gives it a skill that says which tool
+> answers which question.
 
 ## Why tapetum
 
