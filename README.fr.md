@@ -161,11 +161,14 @@ comme une instruction pour l'agent.
 | IDA, Binary Ninja | le produit | payant (des éditions limitées sont gratuites) | leur fenêtre, ou des scripts |
 | REA | Node.js, et — pour le code natif — un Ghidra, Hopper ou IDA installé | libre (MIT) | son agent IA |
 
-tapetum est le petit de la famille : il ne décompile que le x86, et il ne
-prétend pas remplacer Ghidra sur un processeur qu'il ne sait pas lire.
-Choisissez-le quand vous voulez une réponse dans un terminal en une seconde,
-quand vous ne pouvez pas installer une suite, ou quand votre agent a besoin
-d'un outil qui démarre tout de suite.
+tapetum est le petit de la famille. Il lit les programmes de tous les
+systèmes ; il écrit du C pour la seule famille x86 (16, 32 et 64 bits) —
+pour ARM64 (téléphones, Mac récents), il trouve les fonctions, qui appelle
+quoi et les textes, sans le C — et il ne prétend pas remplacer Ghidra sur un
+processeur qu'il ne sait pas lire. Choisissez-le quand vous voulez une
+réponse dans un terminal en une seconde, quand vous ne pouvez pas installer
+une suite, ou quand votre agent a besoin d'un outil qui démarre tout de
+suite.
 
 ## Ce qu'il ne fait pas
 
